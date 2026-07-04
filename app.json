@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "Vexi",
+    "slug": "vexi-mobile",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#33C1B1"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hkt.vexi",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "VEXI는 설비와 UDP 통신을 위해 로컬 네트워크 접근이 필요합니다.",
+        "UIBackgroundModes": []
+      }
+    },
+    "android": {
+      "package": "com.hkt.vexi",
+      "adaptiveIcon": {
+        "backgroundColor": "#33C1B1",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "CHANGE_WIFI_MULTICAST_STATE",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "설비 AP의 SSID를 확인해 호기 수를 맞추기 위해 위치 권한이 필요합니다."
+        }
+      ]
+    ]
+  }
+}
