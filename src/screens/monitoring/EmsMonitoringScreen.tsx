@@ -4,6 +4,7 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 import { ControlButton } from '../../components/ControlButton';
 import { LabelValueGrid } from '../../components/LabelValueGrid';
 import { subTabScreenOptions, subTabStyles } from '../../navigation/subTabNavigator';
+import { useSubTabNavigatorSwipeHandlers } from '../../navigation/nestedTabSwipeContext';
 import { useDeviceStore } from '../../stores/deviceStore';
 import { useActiveEquipmentStatus } from '../../utils/useActiveEquipmentStatus';
 import { CageStatusPanel } from './CageStatusPanel';
@@ -80,9 +81,15 @@ function DoStatusTab() {
 }
 
 export function EmsMonitoringScreen() {
+  const subTabSwipe = useSubTabNavigatorSwipeHandlers();
+
   return (
     <View style={subTabStyles.container}>
-      <Tab.Navigator style={subTabStyles.tabs} screenOptions={subTabScreenOptions}>
+      <Tab.Navigator
+        style={subTabStyles.tabs}
+        screenOptions={subTabScreenOptions}
+        {...subTabSwipe}
+      >
         <Tab.Screen name="Job" component={JobStatusTab} options={{ title: '작업상태' }} />
         <Tab.Screen name="Travel" component={TravelStatusTab} options={{ title: '주행상태' }} />
         <Tab.Screen name="Lift" component={LiftStatusTab} options={{ title: '승강상태' }} />

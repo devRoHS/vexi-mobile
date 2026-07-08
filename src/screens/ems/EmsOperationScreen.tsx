@@ -5,6 +5,7 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 
 
 import { subTabScreenOptions, subTabStyles } from '../../navigation/subTabNavigator';
+import { useSubTabNavigatorSwipeHandlers } from '../../navigation/nestedTabSwipeContext';
 
 import { EmsManualOperationScreen } from './EmsManualOperationScreen';
 
@@ -17,12 +18,15 @@ const Tab = createMaterialTopTabNavigator();
 
 
 export function EmsOperationScreen() {
+  const subTabSwipe = useSubTabNavigatorSwipeHandlers();
 
   return (
-
     <View style={subTabStyles.container}>
-
-      <Tab.Navigator style={subTabStyles.tabs} screenOptions={subTabScreenOptions}>
+      <Tab.Navigator
+        style={subTabStyles.tabs}
+        screenOptions={subTabScreenOptions}
+        {...subTabSwipe}
+      >
 
         <Tab.Screen name="Manual" component={EmsManualOperationScreen} options={{ title: '수동 운전명령' }} />
 

@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 
 import { subTabScreenOptions, subTabStyles } from '../navigation/subTabNavigator';
+import { useSubTabNavigatorSwipeHandlers } from '../navigation/nestedTabSwipeContext';
 import { EmsOperationScreen } from './ems/EmsOperationScreen';
 import { RtvOperationScreen } from './rtv/RtvOperationScreen';
 import { useDeviceStore } from '../stores/deviceStore';
@@ -19,9 +20,15 @@ function PlaceholderTab({ title }: { title: string }) {
 }
 
 function GenericOperationScreen({ draftType }: { draftType: string }) {
+  const subTabSwipe = useSubTabNavigatorSwipeHandlers();
+
   return (
     <View style={subTabStyles.container}>
-      <Tab.Navigator style={subTabStyles.tabs} screenOptions={subTabScreenOptions}>
+      <Tab.Navigator
+        style={subTabStyles.tabs}
+        screenOptions={subTabScreenOptions}
+        {...subTabSwipe}
+      >
         <Tab.Screen
           name="Manual"
           children={() => <PlaceholderTab title={`${draftType} 수동 운전명령`} />}

@@ -3,6 +3,7 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 
 import { RtvTravelDriveSettingsEditor } from '../../components/RtvTravelDriveSettingsEditor';
 import { RtvPositionSettingsEditor } from '../../components/RtvPositionSettingsEditor';
+import { useSubTabNavigatorSwipeHandlers } from '../../navigation/nestedTabSwipeContext';
 import { subTabScreenOptions, subTabStyles } from '../../navigation/subTabNavigator';
 
 const Tab = createMaterialTopTabNavigator();
@@ -16,9 +17,15 @@ function PositionSettingsTab() {
 }
 
 export function RtvDeviceSettingsScreen() {
+  const subTabSwipe = useSubTabNavigatorSwipeHandlers();
+
   return (
     <View style={subTabStyles.container}>
-      <Tab.Navigator style={subTabStyles.tabs} screenOptions={subTabScreenOptions}>
+      <Tab.Navigator
+        style={subTabStyles.tabs}
+        screenOptions={subTabScreenOptions}
+        {...subTabSwipe}
+      >
         <Tab.Screen
           name="TravelDrive"
           component={TravelDriveSettingsTab}

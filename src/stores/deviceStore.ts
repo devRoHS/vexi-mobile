@@ -92,6 +92,9 @@ interface DeviceStore {
   emsPositionRawBlock: Record<string, number[]>;
   emsPositionReadMessage: Record<string, string | null>;
   emsPositionWriteMessage: Record<string, string | null>;
+  /** EMS 다호기 요약 모니터링 */
+  fleetMonitoring: boolean;
+  fleetLastRxAt: Record<string, number>;
   commLogs: UdpLogEntry[];
   lastTxLog: UdpLogEntry | null;
   lastRxLog: UdpLogEntry | null;
@@ -136,6 +139,9 @@ interface DeviceStore {
   ) => void;
   patchRtvTravelDriveSetting: (field: RtvTravelDriveFieldKey, value: string) => void;
   patchRtvPositionSetting: (id: number, value: string) => void;
+  startFleetMonitoring: () => void;
+  stopFleetMonitoring: () => void;
+  connectFleetUnit: (unitNumber: number) => Promise<void>;
   clearLogs: () => void;
   bootstrapServices: () => void;
 }
@@ -171,6 +177,7 @@ function wireCallbacks(
     onStatus: (deviceId: string, status: EquipmentStatus) => {
       set((state) => ({
         equipmentStatus: { ...state.equipmentStatus, [deviceId]: status },
+        fleetLastRxAt: { ...state.fleetLastRxAt, [deviceId]: Date.now() },
         commFailure: false,
         connectionStatus: { ...state.connectionStatus, [deviceId]: 'connected' },
       }));
@@ -370,6 +377,18 @@ function wireCallbacks(
         },
       }));
     },
+    onFleetStatus: (deviceId: string, status: EquipmentStatus) => {
+      set((state) => ({
+        equipmentStatus: {
+          ...state.equipmentStatus,
+          [deviceId]: status,
+        },
+        fleetLastRxAt: {
+          ...state.fleetLastRxAt,
+          [deviceId]: Date.now(),
+        },
+      }));
+    },
     onLog: (entry: UdpLogEntry) => {
       appendCommLog(set, entry);
     },
@@ -417,6 +436,8 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   emsPositionRawBlock: {},
   emsPositionReadMessage: {},
   emsPositionWriteMessage: {},
+  fleetMonitoring: false,
+  fleetLastRxAt: {},
   commLogs: [],
   lastTxLog: null,
   lastRxLog: null,
@@ -499,8 +520,10 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   connectDraft: async () => {
-    const { draftType, draftDeviceId, draftIp, draftPort, draftSsid } = get();
+    const { draftType, draftDeviceId, draftIp, draftPort, draftSsid, draftConnectionMode } =
+      get();
     const id = makeDeviceId(draftType, draftDeviceId);
+    const mode = draftConnectionMode;
     const device: DeviceConfig = {
       id,
       type: draftType,
@@ -508,7 +531,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       ip: draftIp,
       port: draftPort,
       ssid: draftSsid,
-      mode: 'device',
+      mode,
     };
 
     set((state) => ({
@@ -526,6 +549,11 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         : [...state.devices, device],
       activeDeviceId: id,
     }));
+
+    if (mode === 'simulator') {
+      await simulatorService.connect(device);
+      return;
+    }
 
     const connected = await udpService.connect(device);
     if (!connected) {
@@ -564,6 +592,114 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         Object.entries(state.emsPositionRawBlock).filter(([id]) => id !== activeDeviceId),
       ),
     }));
+  },
+
+  startFleetMonitoring: () => {
+    const { connectedWifiSsid, draftSsid, draftPort, draftConnectionMode, fleetMonitoring } = get();
+    const unitCount = getUnitCountLimit('EMS', connectedWifiSsid);
+    if (unitCount <= 1 || fleetMonitoring) {
+      return;
+    }
+
+    const ssid = connectedWifiSsid ?? draftSsid;
+    const fleetDevices: DeviceConfig[] = Array.from({ length: unitCount }, (_, index) => {
+      const deviceId = index + 1;
+      const id = makeDeviceId('EMS', deviceId);
+      return {
+        id,
+        type: 'EMS',
+        deviceId,
+        ip: getEquipmentIp('EMS', deviceId),
+        port: draftPort || getUdpPort('EMS'),
+        ssid,
+        mode: draftConnectionMode,
+      };
+    });
+
+    set((state) => {
+      const equipmentStatus = { ...state.equipmentStatus };
+      const deviceSettings = { ...state.deviceSettings };
+      for (const device of fleetDevices) {
+        equipmentStatus[device.id] = equipmentStatus[device.id] ?? defaultEquipmentStatus();
+        deviceSettings[device.id] = deviceSettings[device.id] ?? defaultDeviceSettings();
+      }
+
+      const mergedDevices = [...state.devices];
+      for (const device of fleetDevices) {
+        const existingIndex = mergedDevices.findIndex((entry) => entry.id === device.id);
+        if (existingIndex >= 0) {
+          mergedDevices[existingIndex] = { ...mergedDevices[existingIndex], ...device };
+        } else {
+          mergedDevices.push(device);
+        }
+      }
+
+      return {
+        fleetMonitoring: true,
+        draftType: 'EMS',
+        draftSsid: ssid,
+        devices: mergedDevices,
+        equipmentStatus,
+        deviceSettings,
+      };
+    });
+
+    if (draftConnectionMode === 'simulator') {
+      return;
+    }
+
+    udpService.startFleetMonitoring(fleetDevices);
+  },
+
+  stopFleetMonitoring: () => {
+    if (!get().fleetMonitoring) {
+      return;
+    }
+    set({ fleetMonitoring: false });
+    udpService.stopFleetMonitoring();
+  },
+
+  connectFleetUnit: async (unitNumber: number) => {
+    const { activeDeviceId, connectionStatus, draftConnectionMode } = get();
+    const id = makeDeviceId('EMS', unitNumber);
+
+    if (activeDeviceId === id && connectionStatus[id] === 'connected') {
+      return;
+    }
+
+    if (activeDeviceId && connectionStatus[activeDeviceId] === 'connected') {
+      get().disconnectActive();
+    }
+
+    set({
+      draftType: 'EMS',
+      draftDeviceId: unitNumber,
+      draftIp: getEquipmentIp('EMS', unitNumber),
+      draftPort: getUdpPort('EMS'),
+    });
+
+    if (draftConnectionMode === 'simulator') {
+      const device: DeviceConfig = {
+        id,
+        type: 'EMS',
+        deviceId: unitNumber,
+        ip: getEquipmentIp('EMS', unitNumber),
+        port: getUdpPort('EMS'),
+        ssid: get().draftSsid,
+        mode: 'simulator',
+      };
+      set((state) => ({
+        connectionStatus: { ...state.connectionStatus, [id]: 'connecting' },
+        activeDeviceId: id,
+        devices: state.devices.some((d) => d.id === id)
+          ? state.devices.map((d) => (d.id === id ? device : d))
+          : [...state.devices, device],
+      }));
+      await simulatorService.connect(device);
+      return;
+    }
+
+    await get().connectDraft();
   },
 
   disconnectAll: () => {

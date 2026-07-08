@@ -1,44 +1,74 @@
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
+import type { MaterialTopTabNavigationOptions } from '@react-navigation/material-top-tabs';
 
 import { QuickControlBar } from '../components/QuickControlBar';
 import { CommTraceBar } from '../components/CommTraceBar';
 import { ConnectionLamp } from '../components/ConnectionLamp';
 import { CommunicationDataScreen } from '../screens/CommunicationDataScreen';
 import { EquipmentOperationScreen } from '../screens/EquipmentOperationScreen';
+import { FleetOverviewScreen } from '../screens/fleet/FleetOverviewScreen';
 import { DeviceMonitoringScreen } from '../screens/monitoring/DeviceMonitoringScreen';
 import { DeviceSettingsScreen } from '../screens/DeviceSettingsScreen';
 import { PlaceholderScreen } from '../screens/PlaceholderScreen';
+import { getUnitCountLimit } from '../config/network';
+import {
+  NestedTabSwipeProvider,
+  useNestedTabSwipeState,
+  useResetNestedTabSwipeOnBlur,
+} from './nestedTabSwipeContext';
+import { MAIN_TABS_WITH_SUB_SWIPE } from './subTabNavigator';
 import { useDeviceStore } from '../stores/deviceStore';
 import { colors } from '../theme/colors';
+import { resolveActiveDeviceType } from '../utils/resolveActiveDeviceType';
 import { resolveBottomInset } from '../utils/safeArea';
 
 const MainTab = createMaterialTopTabNavigator();
 
 const MainTabs = memo(function MainTabs() {
-  const activeType = useDeviceStore((s) => {
-    if (!s.activeDeviceId) {
-      return s.draftType;
-    }
-    return s.devices.find((d) => d.id === s.activeDeviceId)?.type ?? s.draftType;
-  });
+  const childSwiping = useNestedTabSwipeState();
+  const resetSubTabSwipeOnBlur = useResetNestedTabSwipeOnBlur();
+  const activeType = useDeviceStore((s) =>
+    resolveActiveDeviceType(s.activeDeviceId, s.devices, s.draftType),
+  );
+  const unitCount = useDeviceStore((s) =>
+    getUnitCountLimit('EMS', s.connectedWifiSsid ?? s.draftSsid),
+  );
+  const showFleetOverview = activeType === 'EMS' && unitCount > 1;
   const showOutputTest = activeType !== 'RTV';
+
+  const mainTabScreenOptions = ({
+    route,
+  }: {
+    route: { name: string };
+  }): MaterialTopTabNavigationOptions => ({
+    tabBarScrollEnabled: true,
+    tabBarStyle: styles.mainTabBar,
+    tabBarLabelStyle: styles.mainTabLabel,
+    tabBarActiveTintColor: colors.text,
+    tabBarInactiveTintColor: colors.textMuted,
+    tabBarIndicatorStyle: styles.mainTabIndicator,
+    swipeEnabled: MAIN_TABS_WITH_SUB_SWIPE.has(route.name) ? !childSwiping : true,
+  });
 
   return (
     <MainTab.Navigator
-      screenOptions={{
-        tabBarScrollEnabled: true,
-        tabBarStyle: styles.mainTabBar,
-        tabBarLabelStyle: styles.mainTabLabel,
-        tabBarActiveTintColor: colors.text,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarIndicatorStyle: styles.mainTabIndicator,
+      screenOptions={mainTabScreenOptions}
+      screenListeners={{
+        blur: resetSubTabSwipeOnBlur,
       }}
     >
+      {showFleetOverview ? (
+        <MainTab.Screen
+          name="Fleet"
+          component={FleetOverviewScreen}
+          options={{ title: '0. 설비 요약' }}
+        />
+      ) : null}
       <MainTab.Screen
         name="Monitoring"
         component={DeviceMonitoringScreen}
@@ -117,13 +147,18 @@ interface ExpertNavigatorProps {
 export function ExpertNavigator({ onBack }: ExpertNavigatorProps) {
   const insets = useSafeAreaInsets();
   const bottomInset = resolveBottomInset(insets.bottom);
+  const stopFleetMonitoring = useDeviceStore((s) => s.stopFleetMonitoring);
+
+  useEffect(() => () => stopFleetMonitoring(), [stopFleetMonitoring]);
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={[styles.appFrame, { paddingBottom: bottomInset }]}>
         <ExpertTitleBar onBack={onBack} />
         <View style={styles.body}>
-          <MainTabs />
+          <NestedTabSwipeProvider>
+            <MainTabs />
+          </NestedTabSwipeProvider>
         </View>
         <CommTraceBar />
         <QuickControlBar />

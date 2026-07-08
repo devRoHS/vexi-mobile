@@ -46,6 +46,10 @@ export interface EquipmentStatus {
   travelInverterError: number;
   liftInverterError: number;
   currentStation: number;
+  /** EMS 상태조회 절대 77 — Current Station Position (P) */
+  currentStationP: number;
+  /** EMS 상태조회 절대 85 — Dest Station Position (P) */
+  destStationP: number;
   gripperAction: number;
   recvType: number;
   jobRequest: boolean;
@@ -126,6 +130,8 @@ export const defaultEquipmentStatus = (): EquipmentStatus => ({
   travelInverterError: 0,
   liftInverterError: 0,
   currentStation: 0,
+  currentStationP: 0,
+  destStationP: 0,
   gripperAction: 0,
   recvType: 0,
   jobRequest: false,

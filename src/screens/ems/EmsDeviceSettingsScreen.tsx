@@ -4,6 +4,7 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 import { EmsLiftDriveSettingsEditor } from '../../components/EmsLiftDriveSettingsEditor';
 import { EmsTravelDriveSettingsEditor } from '../../components/EmsTravelDriveSettingsEditor';
 import { EmsPositionSettingsEditor } from '../../components/EmsPositionSettingsEditor';
+import { useSubTabNavigatorSwipeHandlers } from '../../navigation/nestedTabSwipeContext';
 import { subTabScreenOptions, subTabStyles } from '../../navigation/subTabNavigator';
 
 const Tab = createMaterialTopTabNavigator();
@@ -21,9 +22,15 @@ function PositionSettingsTab() {
 }
 
 export function EmsDeviceSettingsScreen() {
+  const subTabSwipe = useSubTabNavigatorSwipeHandlers();
+
   return (
     <View style={subTabStyles.container}>
-      <Tab.Navigator style={subTabStyles.tabs} screenOptions={subTabScreenOptions}>
+      <Tab.Navigator
+        style={subTabStyles.tabs}
+        screenOptions={subTabScreenOptions}
+        {...subTabSwipe}
+      >
         <Tab.Screen
           name="LiftDrive"
           component={LiftDriveSettingsTab}

@@ -36,6 +36,8 @@
     "dev": "npx expo start --dev-client",
     "android": "npx expo run:android",
     "android:win": "powershell -ExecutionPolicy Bypass -File scripts/run-android.ps1",
+    "android:release": "powershell -ExecutionPolicy Bypass -File scripts/build-release-apk.ps1",
+    "java:truststore": "powershell -ExecutionPolicy Bypass -File scripts/sync-java-truststore.ps1",
     "launch": "powershell -ExecutionPolicy Bypass -File scripts/launch-android.ps1",
     "usb:check": "powershell -ExecutionPolicy Bypass -File scripts/usb-check.ps1",
     "prebuild:android": "expo prebuild --platform android --clean",

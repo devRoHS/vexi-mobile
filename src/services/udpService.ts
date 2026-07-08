@@ -54,6 +54,7 @@ import type { DeviceConfig, EquipmentStatus } from '../types/device';
 import type { DeviceSettingsData } from '../types/deviceSettings';
 import type { RtvTravelDriveSettings } from '../types/rtvTravelDriveSettings';
 import { allocateCommLogId } from '../utils/commTrace';
+import { FLEET_UNIT_POLL_MS } from '../utils/fleetUnitDisplay';
 
 type UdpMessageInfo = {
   address: string;
@@ -113,6 +114,7 @@ export interface UdpServiceCallbacks {
   onRtvPositionWriteResult?: (deviceId: string, result: LiftSettingsWriteResult) => void;
   onEmsPositionSettings?: (deviceId: string, positions: string[], rawBlock?: number[]) => void;
   onEmsPositionWriteResult?: (deviceId: string, result: LiftSettingsWriteResult) => void;
+  onFleetStatus?: (deviceId: string, status: EquipmentStatus) => void;
   onConnectionChange?: (deviceId: string, connected: boolean) => void;
   onLog?: (entry: UdpLogEntry) => void;
   onError?: (deviceId: string, message: string) => void;
@@ -141,6 +143,12 @@ class UdpService {
   private rxConfirmed = new Set<string>();
   private callbacks: UdpServiceCallbacks = {};
   private lastStatus = new Map<string, EquipmentStatus>();
+  private fleetSocket: UdpSocketLike | null = null;
+  private fleetPollTimer: ReturnType<typeof setInterval> | null = null;
+  private fleetDevices: DeviceConfig[] = [];
+  private fleetPollIndex = 0;
+  private fleetStatusByDevice = new Map<string, EquipmentStatus>();
+  private fleetIpToDeviceId = new Map<string, string>();
   private nativeAvailable = createUdpSocket() !== null;
 
   isNativeUdpAvailable(): boolean {
@@ -494,7 +502,93 @@ class UdpService {
     this.callbacks.onConnectionChange?.(deviceId, false);
   }
 
+  startFleetMonitoring(devices: DeviceConfig[]): void {
+    if (!this.nativeAvailable || devices.length === 0) {
+      return;
+    }
+
+    this.stopFleetMonitoring();
+    this.fleetDevices = devices;
+    this.fleetPollIndex = 0;
+    this.fleetIpToDeviceId = new Map(devices.map((device) => [device.ip, device.id]));
+    this.fleetStatusByDevice = new Map();
+
+    const socket = createUdpSocket();
+    if (!socket) {
+      return;
+    }
+
+    socket.on('error', (error: Error) => {
+      devices.forEach((device) => {
+        this.callbacks.onError?.(device.id, error.message);
+      });
+    });
+
+    socket.on('message', (msg: Uint8Array, rinfo: UdpMessageInfo) => {
+      const deviceId = this.fleetIpToDeviceId.get(rinfo.address);
+      if (!deviceId) {
+        return;
+      }
+
+      const bytes = Array.from(msg);
+      const frame = parseVexiFrame(bytes);
+      if (!frame.isValid) {
+        return;
+      }
+
+      const previous = this.fleetStatusByDevice.get(deviceId);
+      const status = mapFrameToStatus(frame, previous);
+      this.fleetStatusByDevice.set(deviceId, status);
+      this.callbacks.onFleetStatus?.(deviceId, status);
+    });
+
+    socket.on('listening', () => {
+      const pollNext = () => {
+        if (this.fleetDevices.length === 0) {
+          return;
+        }
+        const device = this.fleetDevices[this.fleetPollIndex % this.fleetDevices.length];
+        this.fleetPollIndex += 1;
+        const packet = buildStatusRequestPacket(device.deviceId, {
+          dstType: equipmentDeviceTypeFor(device.type),
+        });
+        const port = device.port || DEFAULT_UDP_PORT;
+        socket.send(packet, 0, packet.length, port, device.ip);
+      };
+
+      pollNext();
+      this.fleetPollTimer = setInterval(pollNext, FLEET_UNIT_POLL_MS);
+    });
+
+    this.fleetSocket = socket;
+    try {
+      socket.bind(0);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Fleet UDP bind failed';
+      devices.forEach((device) => {
+        this.callbacks.onError?.(device.id, message);
+      });
+      this.stopFleetMonitoring();
+    }
+  }
+
+  stopFleetMonitoring(): void {
+    if (this.fleetPollTimer) {
+      clearInterval(this.fleetPollTimer);
+      this.fleetPollTimer = null;
+    }
+    if (this.fleetSocket) {
+      this.fleetSocket.close();
+      this.fleetSocket = null;
+    }
+    this.fleetDevices = [];
+    this.fleetPollIndex = 0;
+    this.fleetIpToDeviceId.clear();
+    this.fleetStatusByDevice.clear();
+  }
+
   disconnectAll(): void {
+    this.stopFleetMonitoring();
     [...this.sockets.keys()].forEach((id) => this.disconnect(id));
   }
 }

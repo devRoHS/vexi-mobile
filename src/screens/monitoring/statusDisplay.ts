@@ -1,6 +1,5 @@
 import type { LabelValueField } from '../../components/LabelValueGrid';
 import type { EquipmentStatus } from '../../types/device';
-import { formatMainErrorCode } from '../../utils/equipmentStatusDisplay';
 function onOff(value: boolean): string {
   return value ? 'ON' : 'OFF';
 }
@@ -15,21 +14,22 @@ export function buildTravelMonitorFields(status: EquipmentStatus): {
 } {
   return {
     left: [
-      { label: '현재 주행위치', value: String(status.currentStation) },
-      { label: '목적 주행위치', value: status.targetTravelPosition },
-      { label: '정위치', value: originLabel(status.travelOrigin) },
+      { label: '목적 주행위치(S)', value: status.targetTravelPosition },
+      { label: '목적 주행위치(P)', value: String(status.destStationP) },
+      { label: '목표위치값 (mm)', value: status.targetPositionMm },
+      { label: '목표속도 (m/min)', value: status.targetSpeed },
       { label: '동작상태', value: status.operationMode },
-      { label: '에러코드', value: formatMainErrorCode(status) },
       { label: '인버터 알람', value: String(status.travelInverterError) },
       { label: '인버터 접속', value: onOff(status.inverterConnected) },
       { label: 'STO 상태', value: status.stoStatus },
       { label: '현재 토크 (%)', value: status.currentTorque },
     ],
     right: [
+      { label: '현재 주행위치(S)', value: String(status.currentStation) },
+      { label: '현재 주행위치(P)', value: String(status.currentStationP) },
       { label: '현재위치값 (mm)', value: String(status.travelPositionMm) },
       { label: '현재속도 (m/min)', value: status.currentSpeed },
-      { label: '목표위치값 (mm)', value: status.targetPositionMm },
-      { label: '목표속도 (m/min)', value: status.targetSpeed },
+      { label: '정위치', value: originLabel(status.travelOrigin) },
     ],
   };
 }
@@ -40,9 +40,9 @@ export function buildLiftMonitorFields(status: EquipmentStatus): {
 } {
   return {
     left: [
-      { label: '정위치', value: originLabel(status.liftOrigin) },
+      { label: '목표위치값 (mm)', value: status.liftTargetPositionMm },
+      { label: '목표속도 (m/min)', value: status.liftTargetSpeed },
       { label: '동작상태', value: status.operationMode },
-      { label: '에러코드', value: formatMainErrorCode(status) },
       { label: '인버터 알람', value: String(status.liftInverterError) },
       { label: '인버터 접속', value: onOff(status.inverterConnected) },
       { label: 'STO 상태', value: status.stoStatus },
@@ -51,8 +51,7 @@ export function buildLiftMonitorFields(status: EquipmentStatus): {
     right: [
       { label: '현재위치값 (mm)', value: String(status.liftPositionMm) },
       { label: '현재속도 (m/min)', value: status.liftCurrentSpeed },
-      { label: '목표위치값 (mm)', value: status.liftTargetPositionMm },
-      { label: '목표속도 (m/min)', value: status.liftTargetSpeed },
+      { label: '정위치', value: originLabel(status.liftOrigin) },
     ],
   };
 }

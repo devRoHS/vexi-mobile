@@ -1,4 +1,6 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { InteractionManager, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 
 import { ControlButton } from './ControlButton';
 import { Panel } from './Panel';
@@ -11,6 +13,8 @@ import { useActiveEquipmentStatus } from '../utils/useActiveEquipmentStatus';
 import { isSetupModeHighlighted } from '../utils/equipmentStatusDisplay';
 
 export function EmsPositionSettingsEditor() {
+  const isFocused = useIsFocused();
+  const [tableReady, setTableReady] = useState(false);
   const status = useActiveEquipmentStatus();
   const activeDeviceId = useDeviceStore((s) => s.activeDeviceId);
   const storedPositions = useDeviceStore((s) =>
@@ -47,6 +51,17 @@ export function EmsPositionSettingsEditor() {
     }
     patchEmsPositionSetting(id, value);
   };
+
+  useEffect(() => {
+    if (!isFocused) {
+      setTableReady(false);
+      return;
+    }
+    const task = InteractionManager.runAfterInteractions(() => {
+      setTableReady(true);
+    });
+    return () => task.cancel();
+  }, [isFocused]);
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -88,16 +103,28 @@ export function EmsPositionSettingsEditor() {
       ) : null}
 
       <View style={styles.currentPositionRow}>
-        <View style={styles.currentPositionCell}>
+        <View style={styles.currentPositionLabelCell}>
+          <Text style={styles.currentPositionLabelText}>현재주행위치(P)</Text>
+        </View>
+        <View style={styles.currentPositionValueCell}>
+          <Text style={styles.currentPositionValueText}>{String(status.currentStationP)}</Text>
+        </View>
+        <View style={styles.currentPositionLabelCell}>
           <Text style={styles.currentPositionLabelText}>현재위치 (mm)</Text>
         </View>
-        <View style={[styles.currentPositionCell, styles.currentPositionValueCell]}>
+        <View style={[styles.currentPositionValueCell, styles.currentPositionValueCellLast]}>
           <Text style={styles.currentPositionValueText}>{String(status.travelPositionMm)}</Text>
         </View>
       </View>
 
       <Panel title="Position">
-        <EmsPositionTableEditor positions={positions} disabled={!editable} onChange={handleChange} />
+        {tableReady ? (
+          <EmsPositionTableEditor positions={positions} disabled={!editable} onChange={handleChange} />
+        ) : (
+          <View style={styles.tablePlaceholder}>
+            <Text style={styles.hint}>위치 테이블 준비 중…</Text>
+          </View>
+        )}
       </Panel>
     </ScrollView>
   );
@@ -131,6 +158,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: '700',
   },
+  tablePlaceholder: {
+    minHeight: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 24,
+  },
   currentPositionRow: {
     flexDirection: 'row',
     alignSelf: 'stretch',
@@ -139,7 +172,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     minHeight: 32,
   },
-  currentPositionCell: {
+  currentPositionLabelCell: {
     flex: 1,
     minWidth: 0,
     backgroundColor: colors.blue,
@@ -147,12 +180,22 @@ const styles = StyleSheet.create({
     borderRightColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
   },
   currentPositionValueCell: {
-    borderRightWidth: 0,
+    flex: 1,
+    minWidth: 0,
     backgroundColor: colors.white,
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  currentPositionValueCellLast: {
+    borderRightWidth: 0,
   },
   currentPositionLabelText: {
     color: colors.white,

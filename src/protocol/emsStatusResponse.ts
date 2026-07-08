@@ -329,6 +329,8 @@ export function parseEmsStatusResponse(
     travelInverterError,
     liftInverterError,
     currentStation: u16(B.CURRENT_STATION),
+    currentStationP: u16(B.CURRENT_POSITION),
+    destStationP: u16(B.DEST_POSITION),
     travelPositionMm: travelPos,
     liftPositionMm: liftPos,
     targetTravelPosition: String(u16(B.DEST_STATION)),

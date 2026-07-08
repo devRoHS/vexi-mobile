@@ -156,8 +156,10 @@ export function ConnectionPanel() {
           </>
         ) : (
           <View style={styles.infoBox}>
-            <Text style={styles.infoText}>시뮬레이터 IP: 127.0.0.1</Text>
-            <Text style={styles.infoHint}>PC에서 npm run simulator 실행 후 연결하세요.</Text>
+            <Text style={styles.infoText}>내장 시뮬레이터 (PC/서버 불필요)</Text>
+            <Text style={styles.infoHint}>
+              통신 연결만 누르면 샘플 설비 데이터로 UI를 확인할 수 있습니다.
+            </Text>
           </View>
         )}
 

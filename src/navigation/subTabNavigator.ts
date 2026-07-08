@@ -4,6 +4,9 @@ import type { MaterialTopTabNavigationOptions } from '@react-navigation/material
 
 import { colors } from '../theme/colors';
 
+/** 메인 탭 중 서브탭(가로 Pager)이 있는 화면 — 스와이프 중 부모 전환 잠시 차단 */
+export const MAIN_TABS_WITH_SUB_SWIPE = new Set(['Monitoring', 'Operation', 'Setup']);
+
 export const subTabStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   tabs: { flex: 1 },
@@ -22,4 +25,6 @@ export const subTabScreenOptions: MaterialTopTabNavigationOptions = {
   tabBarActiveTintColor: colors.text,
   tabBarInactiveTintColor: colors.textMuted,
   tabBarIndicatorStyle: subTabStyles.tabIndicator,
+  lazy: true,
+  lazyPreloadDistance: 1,
 };
