@@ -161,6 +161,8 @@ class UdpService {
   private fleetIpToDeviceId = new Map<string, string>();
   private fleetPortToDeviceId = new Map<number, string>();
   private fleetRelayMode = false;
+  /** 직전 fleet 상태조회 TX 대상 — relay(동일 NAT 포트)에서 RX 귀속 보조 */
+  private fleetPendingDeviceId: string | null = null;
   private nativeAvailable = createUdpSocket() !== null;
 
   isNativeUdpAvailable(): boolean {
@@ -455,12 +457,18 @@ class UdpService {
     this.sendPacket(device, packet, { skipLog: true });
   }
 
+  private canSendViaFleet(device: DeviceConfig): boolean {
+    return (
+      this.fleetSocket != null && this.fleetDevices.some((entry) => entry.id === device.id)
+    );
+  }
+
   private sendPacket(
     device: DeviceConfig,
     packet: Uint8Array,
     options?: { label?: string; skipLog?: boolean },
   ): void {
-    const socket = this.sockets.get(device.id);
+    const socket = this.sockets.get(device.id) ?? (this.canSendViaFleet(device) ? this.fleetSocket : null);
     const delivered = Boolean(socket);
 
     if (!options?.skipLog) {
@@ -543,16 +551,14 @@ class UdpService {
     });
 
     socket.on('message', (msg: Uint8Array, rinfo: UdpMessageInfo) => {
-      const deviceId = this.fleetRelayMode
-        ? this.fleetPortToDeviceId.get(rinfo.port)
-        : this.fleetIpToDeviceId.get(rinfo.address);
-      if (!deviceId) {
-        return;
-      }
-
       const bytes = Array.from(msg);
       const frame = parseVexiFrame(bytes);
       if (!frame.isValid) {
+        return;
+      }
+
+      const deviceId = this.resolveFleetResponseDeviceId(frame, rinfo);
+      if (!deviceId) {
         return;
       }
 
@@ -560,6 +566,7 @@ class UdpService {
       const status = mapFrameToStatus(frame, previous);
       this.fleetStatusByDevice.set(deviceId, status);
       this.callbacks.onFleetStatus?.(deviceId, status);
+      this.fleetPendingDeviceId = null;
     });
 
     socket.on('listening', () => {
@@ -569,6 +576,7 @@ class UdpService {
         }
         const device = this.fleetDevices[this.fleetPollIndex % this.fleetDevices.length];
         this.fleetPollIndex += 1;
+        this.fleetPendingDeviceId = device.id;
         const packet = buildStatusRequestPacket(device.deviceId, {
           dstType: equipmentDeviceTypeFor(device.type),
         });
@@ -604,9 +612,34 @@ class UdpService {
     this.fleetDevices = [];
     this.fleetPollIndex = 0;
     this.fleetRelayMode = false;
+    this.fleetPendingDeviceId = null;
     this.fleetIpToDeviceId.clear();
     this.fleetPortToDeviceId.clear();
     this.fleetStatusByDevice.clear();
+  }
+
+  /** fleet RX — 응답 srcIndex(설비 호기) 우선, relay 동일 포트는 pending TX 보조 */
+  private resolveFleetResponseDeviceId(
+    frame: ReturnType<typeof parseVexiFrame>,
+    rinfo: UdpMessageInfo,
+  ): string | undefined {
+    const srcIndex = frame.header.srcIndex;
+    if (srcIndex >= 1) {
+      const matched = this.fleetDevices.find((device) => device.deviceId === srcIndex);
+      if (matched) {
+        return matched.id;
+      }
+    }
+
+    if (this.fleetPendingDeviceId) {
+      return this.fleetPendingDeviceId;
+    }
+
+    if (this.fleetRelayMode) {
+      return this.fleetPortToDeviceId.get(rinfo.port);
+    }
+
+    return this.fleetIpToDeviceId.get(rinfo.address);
   }
 
   disconnectAll(): void {

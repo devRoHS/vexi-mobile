@@ -17,6 +17,8 @@ export interface DeviceConfig {
   mode?: ConnectionMode;
   /** 서버 경유 모드 — relaySites.ts 프로필 ID */
   relaySiteId?: string;
+  /** 서버 경유 — NAT 포트를 결정하는 라인 슬롯 (1-based, 100(A)=1) */
+  relayLineSlot?: number;
 }
 
 export interface EquipmentStatus {

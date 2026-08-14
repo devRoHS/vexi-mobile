@@ -4,7 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 
 import { FleetUnitCard } from '../../components/FleetUnitCard';
 import { Panel } from '../../components/Panel';
-import { getEffectiveUnitCount } from '../../config/network';
+import { getEffectiveUnitCount, resolveApSsidForUnitCount } from '../../config/network';
 import { useConnectedWifiProfile } from '../../hooks/useConnectedWifiProfile';
 import { useDeviceStore } from '../../stores/deviceStore';
 import { colors } from '../../theme/colors';
@@ -25,11 +25,15 @@ export function FleetOverviewScreen() {
   const { ssid: connectedSsid } = useConnectedWifiProfile(true);
   const draftConnectionMode = useDeviceStore((s) => s.draftConnectionMode);
   const draftRelaySiteId = useDeviceStore((s) => s.draftRelaySiteId);
+  const draftRelayLineSlot = useDeviceStore((s) => s.draftRelayLineSlot);
+  const draftSsid = useDeviceStore((s) => s.draftSsid);
+  const apSsid = resolveApSsidForUnitCount(connectedSsid, draftSsid);
   const unitCount = getEffectiveUnitCount(
     'EMS',
     draftConnectionMode,
     draftRelaySiteId,
-    connectedSsid,
+    apSsid,
+    draftRelayLineSlot,
   );
 
   const activeDeviceId = useDeviceStore((s) => s.activeDeviceId);
@@ -88,7 +92,15 @@ export function FleetOverviewScreen() {
       return () => {
         stopFleetMonitoring();
       };
-    }, [startFleetMonitoring, stopFleetMonitoring, unitCount, connectedSsid]),
+    }, [
+      startFleetMonitoring,
+      stopFleetMonitoring,
+      unitCount,
+      apSsid,
+      draftConnectionMode,
+      draftRelaySiteId,
+      draftRelayLineSlot,
+    ]),
   );
 
   const activeUnit = useDeviceStore((s) => {
@@ -111,8 +123,8 @@ export function FleetOverviewScreen() {
           갱신 주기: 호기당 {FLEET_UNIT_POLL_MS}ms · 전체 약 {cycleSeconds}초 · 응답 지연 판정:{' '}
           {Math.round(staleThresholdMs / 100) / 10}초 미수신 (통신 환경에 따라 달라질 수 있음)
         </Text>
-        {connectedSsid ? (
-          <Text style={styles.meta}>Wi-Fi: {connectedSsid}</Text>
+        {apSsid ? (
+          <Text style={styles.meta}>Wi-Fi: {apSsid}</Text>
         ) : (
           <Text style={styles.warn}>Wi-Fi SSID를 확인할 수 없습니다. EMS AP 연결을 확인하세요.</Text>
         )}

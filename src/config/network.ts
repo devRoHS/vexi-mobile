@@ -3,6 +3,7 @@ import {
   formatRelayConnectionTarget,
   getDefaultRelaySiteId,
   getRelayConnectionTarget,
+  getRelayLineSlotUnitCount,
   getRelaySite,
   getRelayUnitLabel,
 } from './relaySites.ts';
@@ -115,9 +116,10 @@ export function formatConnectionTargetForMode(
   type: DeviceType,
   deviceId: number,
   relaySiteId?: string,
+  relayLineSlot?: number,
 ): string {
   if (mode === 'relay' && relaySiteId) {
-    return formatRelayConnectionTarget(relaySiteId, deviceId);
+    return formatRelayConnectionTarget(relaySiteId, relayLineSlot ?? 1, deviceId);
   }
   if (mode === 'simulator') {
     return '시뮬레이터 (내장)';
@@ -130,12 +132,13 @@ export function resolveConnectionEndpoint(
   type: DeviceType,
   deviceId: number,
   relaySiteId?: string,
+  relayLineSlot?: number,
 ): { ip: string; port: number } {
   if (mode === 'simulator') {
     return { ip: '127.0.0.1', port: getUdpPort(type) };
   }
   if (mode === 'relay' && relaySiteId) {
-    const target = getRelayConnectionTarget(relaySiteId, deviceId);
+    const target = getRelayConnectionTarget(relaySiteId, relayLineSlot ?? 1, deviceId);
     if (target) {
       return { ip: target.ip, port: target.port };
     }
@@ -143,32 +146,56 @@ export function resolveConnectionEndpoint(
   return { ip: getEquipmentIp(type, deviceId), port: getUdpPort(type) };
 }
 
-/** relay 모드: 사이트 호기 수, device 모드: SSID/AP 프로필 기반 */
+/** NetInfo SSID가 없을 때 연결설정 draft SSID로 AP 대수 조회 */
+export function resolveApSsidForUnitCount(
+  connectedSsid: string | null | undefined,
+  draftSsid?: string | null,
+): string | null | undefined {
+  const trimmed = connectedSsid?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+  const draft = draftSsid?.trim();
+  return draft || null;
+}
+
+/** relay 모드: 선택 라인의 호기 수, device 모드: SSID/AP 프로필 기반 */
 export function getEffectiveUnitCount(
   type: DeviceType,
   mode: ConnectionMode,
   relaySiteId: string | undefined,
   connectedSsid: string | null | undefined,
+  relayLineSlot?: number,
+  draftSsid?: string | null,
 ): number {
   if (mode === 'relay' && relaySiteId) {
-    const site = getRelaySite(relaySiteId);
-    if (site?.natConfigured && site.unitCount > 0) {
-      return Math.min(site.unitCount, MAX_UNITS[type]);
+    const slotCount = getRelayLineSlotUnitCount(relaySiteId, relayLineSlot ?? 1);
+    if (slotCount > 0) {
+      return Math.min(slotCount, MAX_UNITS[type]);
     }
   }
-  return getUnitCountLimit(type, connectedSsid);
+  return getUnitCountLimit(type, resolveApSsidForUnitCount(connectedSsid, draftSsid));
 }
 
 export {
+  getConfiguredRelayAreasForLine,
+  getConfiguredRelayLines,
   getConfiguredRelaySites,
   getDefaultRelaySiteId,
+  getRelayAreasForLine,
   getRelayConnectionTarget,
+  getRelayLineSlotLabel,
+  getRelayLineSlotOptions,
+  getRelayLineSlotUnitCount,
   getRelayPort,
   getRelaySite,
   getRelayUnitLabel,
+  getRelayServerIp,
+  parseRelaySiteId,
+  resolveRelaySiteId,
   RELAY_PORT_BASE,
 } from './relaySites.ts';
-export type { RelaySite } from './relaySites.ts';
+export type { RelayArea, RelayLine, RelayLineSlotOption, RelaySite } from './relaySites.ts';
 
 export function getDefaultSsid(type: DeviceType): string {
   return getSsidsForType(type)[0] ?? '';

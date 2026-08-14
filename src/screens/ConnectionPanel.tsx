@@ -2,17 +2,16 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 
 import {
   formatConnectionTargetForMode,
-  getConfiguredRelaySites,
   getEffectiveUnitCount,
   getEquipmentIp,
   getPhoneIpDescription,
   getPhoneIpHint,
-  getRelayUnitLabel,
   getSsidsForType,
   getUdpPort,
   MAX_UNITS,
 } from '../config/network';
 import { ControlButton } from '../components/ControlButton';
+import { RelayConnectionSelectors } from '../components/RelayConnectionSelectors';
 import { Panel } from '../components/Panel';
 import { StatusBadge } from '../components/StatusBadge';
 import { useDeviceStore } from '../stores/deviceStore';
@@ -32,7 +31,10 @@ export function ConnectionPanel() {
     draftPort,
     draftSsid,
     draftConnectionMode,
+    draftRelayLine,
+    draftRelayArea,
     draftRelaySiteId,
+    draftRelayLineSlot,
     activeDeviceId,
     connectionStatus,
     equipmentStatus,
@@ -41,7 +43,9 @@ export function ConnectionPanel() {
     setDraftDeviceId,
     setDraftSsid,
     setDraftConnectionMode,
-    setDraftRelaySite,
+    setDraftRelayLine,
+    setDraftRelayArea,
+    setDraftRelayLineSlot,
     connectDraft,
     disconnectActive,
     sendControl,
@@ -52,17 +56,16 @@ export function ConnectionPanel() {
   const isConnected = status === 'connected';
   const isDeviceMode = draftConnectionMode === 'device';
   const isRelayMode = draftConnectionMode === 'relay';
-  const relaySites = getConfiguredRelaySites();
   const unitOptions = Array.from(
     {
-      length: isRelayMode
-        ? getEffectiveUnitCount(draftType, 'relay', draftRelaySiteId, null)
-        : MAX_UNITS[draftType],
+      length: isDeviceMode
+        ? MAX_UNITS[draftType]
+        : getEffectiveUnitCount(draftType, 'relay', draftRelaySiteId, null, draftRelayLineSlot),
     },
     (_, index) => index + 1,
   );
   const ssidOptions = getSsidsForType(draftType);
-  const relayUnitLabel = isRelayMode ? getRelayUnitLabel(draftRelaySiteId, draftDeviceId) : undefined;
+  const isSrm = draftType === 'SRM';
 
   return (
     <View style={[styles.container, isWide ? styles.containerWide : styles.containerNarrow]}>
@@ -129,50 +132,55 @@ export function ConnectionPanel() {
           ))}
         </View>
 
-        <Text style={styles.fieldLabel}>호기 선택{relayUnitLabel ? ` (${relayUnitLabel})` : ''}</Text>
-        <View style={styles.selectorRow}>
-          {unitOptions.map((id) => (
-            <Pressable key={id} onPress={() => setDraftDeviceId(id)}>
-              <StatusBadge
-                label={String(id)}
-                tone={draftDeviceId === id ? 'blue' : 'gray'}
-                compact
-              />
-            </Pressable>
-          ))}
-        </View>
-
         {isRelayMode ? (
           <>
-            <Text style={styles.fieldLabel}>현장 서버</Text>
-            <Text style={styles.commSub}>
-              공장 Wi-Fi에 연결 후 서버 PC NAT 포트(20081~)로 통신합니다.
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ssidScroll}>
-              <View style={styles.selectorRow}>
-                {relaySites.map((site) => (
-                  <Pressable key={site.id} onPress={() => setDraftRelaySite(site.id)}>
-                    <StatusBadge
-                      label={site.label}
-                      tone={draftRelaySiteId === site.id ? 'blue' : 'gray'}
-                      compact
-                    />
-                  </Pressable>
-                ))}
-              </View>
-            </ScrollView>
-
+            <RelayConnectionSelectors
+              draftRelayLine={draftRelayLine}
+              draftRelayArea={draftRelayArea}
+              draftRelaySiteId={draftRelaySiteId}
+              draftRelayLineSlot={draftRelayLineSlot}
+              draftDeviceId={draftDeviceId}
+              draftType={draftType}
+              onFactoryLineChange={setDraftRelayLine}
+              onAreaChange={setDraftRelayArea}
+              onLineSlotChange={setDraftRelayLineSlot}
+              onUnitChange={setDraftDeviceId}
+            />
             <View style={styles.infoBox}>
               <Text style={styles.infoText}>
-                서버: {formatConnectionTargetForMode('relay', draftType, draftDeviceId, draftRelaySiteId)}
+                서버:{' '}
+                {formatConnectionTargetForMode(
+                  'relay',
+                  draftType,
+                  draftDeviceId,
+                  draftRelaySiteId,
+                  draftRelayLineSlot,
+                )}
               </Text>
               <Text style={styles.infoHint}>
-                NAT: 외부포트 {draftPort} → 설비 UDP 9000
+                NAT: 외부포트 {draftPort} → 설비 UDP 9000 · dstIndex {draftDeviceId}
               </Text>
             </View>
           </>
         ) : isDeviceMode ? (
           <>
+            {!isSrm ? (
+              <>
+                <Text style={styles.fieldLabel}>호기</Text>
+                <Text style={styles.commSub}>AP SSID로 라인·대수가 결정됩니다.</Text>
+                <View style={styles.selectorRow}>
+                  {unitOptions.map((id) => (
+                    <Pressable key={id} onPress={() => setDraftDeviceId(id)}>
+                      <StatusBadge
+                        label={String(id)}
+                        tone={draftDeviceId === id ? 'blue' : 'gray'}
+                        compact
+                      />
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={styles.fieldLabel}>Wi-Fi SSID ({draftType})</Text>
             <Text style={styles.commSub}>
               {draftType === 'EMS'
@@ -212,7 +220,13 @@ export function ConnectionPanel() {
 
         <Text style={styles.fieldLabel}>대상 IP:Port</Text>
         <Text style={styles.readOnlyIp}>
-          {formatConnectionTargetForMode(draftConnectionMode, draftType, draftDeviceId, draftRelaySiteId)}
+          {formatConnectionTargetForMode(
+            draftConnectionMode,
+            draftType,
+            draftDeviceId,
+            draftRelaySiteId,
+            draftRelayLineSlot,
+          )}
         </Text>
 
         <View style={styles.buttonRow}>

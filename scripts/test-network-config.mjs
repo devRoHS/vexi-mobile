@@ -10,6 +10,7 @@ import {
   lookupApProfile,
   getRelayConnectionTarget,
   getRelayPort,
+  getRelayLineSlotUnitCount,
   RELAY_PORT_BASE,
 } from '../src/config/network.ts';
 import { getRelaySite } from '../src/config/relaySites.ts';
@@ -47,21 +48,24 @@ assert.equal(getRelayPort({ portBase: RELAY_PORT_BASE }, 12), 20092);
 
 const pcrGt = getRelaySite('pcr-gt');
 assert.equal(pcrGt?.serverExternalIp, '10.1.237.37');
-assert.equal(pcrGt?.unitCount, 12);
+assert.equal(pcrGt?.lineSlots.length, 12);
 assert.equal(pcrGt?.natConfigured, true);
+assert.equal(getRelayLineSlotUnitCount('pcr-gt', 1), 3);
+assert.equal(getRelayLineSlotUnitCount('pcr-gt', 3), 3);
 
 const tbrGt = getRelaySite('tbr-gt');
 assert.equal(tbrGt?.serverExternalIp, '10.1.237.52');
-assert.equal(tbrGt?.unitCount, 7);
+assert.equal(tbrGt?.lineSlots.length, 7);
 
-const relayTarget = getRelayConnectionTarget('pcr-gt', 3);
+const relayTarget = getRelayConnectionTarget('pcr-gt', 3, 2);
 assert.equal(relayTarget?.ip, '10.1.237.37');
 assert.equal(relayTarget?.port, 20083);
-assert.equal(relayTarget?.unitLabel, '300(C)');
+assert.equal(relayTarget?.lineLabel, '300(C)');
+assert.equal(relayTarget?.unitNumber, 2);
 
 assert.equal(
-  formatConnectionTargetForMode('relay', 'EMS', 1, 'tbr-gt'),
-  '10.1.237.52:20081 (1호기 NG)',
+  formatConnectionTargetForMode('relay', 'EMS', 1, 'tbr-gt', 1),
+  'TBR GT · NG · 1호기 · 10.1.237.52:20081 (dst 1)',
 );
 assert.equal(
   formatConnectionTargetForMode('device', 'EMS', 2),

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import {
+  getConfiguredRelayAreasForLine,
   getDefaultRelaySiteId,
   getDefaultSsid,
   getEffectiveUnitCount,
@@ -8,8 +9,13 @@ import {
   getUdpPort,
   getUnitCountLimit,
   lookupApProfile,
+  parseRelaySiteId,
+  resolveApSsidForUnitCount,
   resolveConnectionEndpoint,
+  resolveRelaySiteId,
   resolveSsidForType,
+  type RelayArea,
+  type RelayLine,
 } from '../config/network';
 import type { ControlCommand } from '../protocol/packet';
 import type { EmsJobCommand } from '../protocol/emsJob';
@@ -26,6 +32,7 @@ import { describeEmsJobCommand } from '../protocol/emsTransferCommand';
 import { simulatorService } from '../services/simulatorService';
 import { udpService, type UdpLogEntry } from '../services/udpService';
 import { createCommLogEntry, shouldPinAsLastTx } from '../utils/commTrace';
+import { resolveFleetStaleThresholdMs } from '../utils/fleetUnitDisplay';
 import { logCommToConsole, logControlAttempt, warnControlSkipped } from '../utils/commLog';
 import { hasEquipmentModeBit, isSetupModeHighlighted } from '../utils/equipmentStatusDisplay';
 import {
@@ -107,7 +114,11 @@ interface DeviceStore {
   draftPort: number;
   draftSsid: string;
   draftConnectionMode: ConnectionMode;
+  draftRelayLine: RelayLine;
+  draftRelayArea: RelayArea;
   draftRelaySiteId: string;
+  /** NAT 포트 결정 — 100(A)=1, 200(B)=2 … */
+  draftRelayLineSlot: number;
   commFailure: boolean;
   connectedWifiSsid: string | null;
 
@@ -117,6 +128,9 @@ interface DeviceStore {
   setDraftPort: (port: number) => void;
   setDraftSsid: (ssid: string) => void;
   setDraftConnectionMode: (mode: ConnectionMode) => void;
+  setDraftRelayLine: (line: RelayLine) => void;
+  setDraftRelayArea: (area: RelayArea) => void;
+  setDraftRelayLineSlot: (lineSlot: number) => void;
   setDraftRelaySite: (siteId: string) => void;
   setConnectedWifiSsid: (ssid: string | null) => void;
   applyApProfileFromSsid: (ssid: string) => void;
@@ -153,6 +167,54 @@ interface DeviceStore {
 
 function makeDeviceId(type: DeviceType, deviceId: number): string {
   return `${type}-${deviceId}`;
+}
+
+function initialRelayDraft(): { line: RelayLine; area: RelayArea; siteId: string } {
+  const siteId = getDefaultRelaySiteId();
+  const parsed = parseRelaySiteId(siteId);
+  return {
+    siteId,
+    line: parsed?.line ?? 'PCR',
+    area: parsed?.area ?? 'GT',
+  };
+}
+
+function applyRelaySiteDraft(
+  get: () => DeviceStore,
+  set: (
+    partial: Partial<DeviceStore> | ((state: DeviceStore) => Partial<DeviceStore>),
+  ) => void,
+  siteId: string,
+  line: RelayLine,
+  area: RelayArea,
+): void {
+  const { draftType, draftDeviceId, draftConnectionMode } = get();
+  const lineSlot = 1;
+  const unitLimit = getEffectiveUnitCount(
+    draftType,
+    draftConnectionMode,
+    siteId,
+    null,
+    lineSlot,
+  );
+  const deviceId =
+    draftType === 'SRM' ? 1 : Math.min(Math.max(1, draftDeviceId), unitLimit);
+  const endpoint = resolveConnectionEndpoint(
+    draftConnectionMode,
+    draftType,
+    deviceId,
+    siteId,
+    lineSlot,
+  );
+  set({
+    draftRelaySiteId: siteId,
+    draftRelayLine: line,
+    draftRelayArea: area,
+    draftRelayLineSlot: lineSlot,
+    draftDeviceId: deviceId,
+    draftIp: endpoint.ip,
+    draftPort: endpoint.port,
+  });
 }
 
 function appendCommLog(
@@ -448,17 +510,33 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   lastRxLog: null,
   draftType: 'EMS',
   draftDeviceId: 1,
-  draftIp: resolveConnectionEndpoint('relay', 'EMS', 1, getDefaultRelaySiteId()).ip,
-  draftPort: resolveConnectionEndpoint('relay', 'EMS', 1, getDefaultRelaySiteId()).port,
   draftSsid: getDefaultSsid('EMS'),
   draftConnectionMode: 'relay',
-  draftRelaySiteId: getDefaultRelaySiteId(),
+  ...(() => {
+    const relay = initialRelayDraft();
+    const endpoint = resolveConnectionEndpoint('relay', 'EMS', 1, relay.siteId, 1);
+    return {
+      draftRelayLine: relay.line,
+      draftRelayArea: relay.area,
+      draftRelaySiteId: relay.siteId,
+      draftRelayLineSlot: 1,
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
+    };
+  })(),
   commFailure: true,
   connectedWifiSsid: null,
 
   setDraftType: (type) => {
-    const { connectedWifiSsid, draftConnectionMode, draftRelaySiteId } = get();
-    const unitLimit = getEffectiveUnitCount(type, draftConnectionMode, draftRelaySiteId, connectedWifiSsid);
+    const { connectedWifiSsid, draftConnectionMode, draftRelaySiteId, draftRelayLineSlot } =
+      get();
+    const unitLimit = getEffectiveUnitCount(
+      type,
+      draftConnectionMode,
+      draftRelaySiteId,
+      connectedWifiSsid,
+      draftRelayLineSlot,
+    );
     const deviceId =
       type === 'SRM' ? 1 : Math.min(Math.max(1, get().draftDeviceId), unitLimit);
     const { draftSsid } = get();
@@ -467,6 +545,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       type,
       deviceId,
       draftRelaySiteId,
+      draftRelayLineSlot,
     );
     set({
       draftType: type,
@@ -477,12 +556,19 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     });
   },
   setDraftDeviceId: (id) => {
-    const { draftType, connectedWifiSsid, draftConnectionMode, draftRelaySiteId } = get();
+    const {
+      draftType,
+      connectedWifiSsid,
+      draftConnectionMode,
+      draftRelaySiteId,
+      draftRelayLineSlot,
+    } = get();
     const unitLimit = getEffectiveUnitCount(
       draftType,
       draftConnectionMode,
       draftRelaySiteId,
       connectedWifiSsid,
+      draftRelayLineSlot,
     );
     const deviceId =
       draftType === 'SRM' ? 1 : Math.min(Math.max(1, id), unitLimit);
@@ -491,6 +577,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       draftType,
       deviceId,
       draftRelaySiteId,
+      draftRelayLineSlot,
     );
     set({
       draftDeviceId: deviceId,
@@ -502,12 +589,14 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   setDraftPort: (port) => set({ draftPort: port }),
   setDraftSsid: (ssid) => set({ draftSsid: ssid }),
   setConnectedWifiSsid: (ssid) => {
-    const { draftType, draftDeviceId, draftConnectionMode, draftRelaySiteId } = get();
+    const { draftType, draftDeviceId, draftConnectionMode, draftRelaySiteId, draftRelayLineSlot } =
+      get();
     const unitLimit = getEffectiveUnitCount(
       draftType,
       draftConnectionMode,
       draftRelaySiteId,
       ssid,
+      draftRelayLineSlot,
     );
     const deviceId =
       draftType === 'SRM' ? 1 : Math.min(Math.max(1, draftDeviceId), unitLimit);
@@ -516,6 +605,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       draftType,
       deviceId,
       draftRelaySiteId,
+      draftRelayLineSlot,
     );
     set({
       connectedWifiSsid: ssid,
@@ -529,13 +619,14 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     if (!profile) {
       return;
     }
-    const { draftConnectionMode, draftRelaySiteId } = get();
+    const { draftConnectionMode, draftRelaySiteId, draftRelayLineSlot } = get();
     const deviceId = Math.min(Math.max(1, get().draftDeviceId), profile.unitCount);
     const endpoint = resolveConnectionEndpoint(
       draftConnectionMode,
       profile.type,
       profile.type === 'SRM' ? 1 : deviceId,
       draftRelaySiteId,
+      draftRelayLineSlot,
     );
     set({
       draftType: profile.type,
@@ -546,8 +637,14 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     });
   },
   setDraftConnectionMode: (mode) => {
-    const { draftType, draftDeviceId, draftRelaySiteId } = get();
-    const endpoint = resolveConnectionEndpoint(mode, draftType, draftDeviceId, draftRelaySiteId);
+    const { draftType, draftDeviceId, draftRelaySiteId, draftRelayLineSlot } = get();
+    const endpoint = resolveConnectionEndpoint(
+      mode,
+      draftType,
+      draftDeviceId,
+      draftRelaySiteId,
+      draftRelayLineSlot,
+    );
     set({
       draftConnectionMode: mode,
       draftIp: endpoint.ip,
@@ -555,18 +652,49 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     });
   },
   setDraftRelaySite: (siteId) => {
-    const { draftType, draftDeviceId, draftConnectionMode } = get();
-    const unitLimit = getEffectiveUnitCount(draftType, draftConnectionMode, siteId, null);
+    const parsed = parseRelaySiteId(siteId);
+    if (!parsed) {
+      return;
+    }
+    applyRelaySiteDraft(get, set, siteId, parsed.line, parsed.area);
+  },
+  setDraftRelayLine: (line) => {
+    const areas = getConfiguredRelayAreasForLine(line);
+    const currentArea = get().draftRelayArea;
+    const area = areas.includes(currentArea) ? currentArea : (areas[0] ?? currentArea);
+    const siteId = resolveRelaySiteId(line, area);
+    applyRelaySiteDraft(get, set, siteId, line, area);
+  },
+  setDraftRelayArea: (area) => {
+    const line = get().draftRelayLine;
+    const siteId = resolveRelaySiteId(line, area);
+    applyRelaySiteDraft(get, set, siteId, line, area);
+  },
+  setDraftRelayLineSlot: (lineSlot) => {
+    const {
+      draftType,
+      draftDeviceId,
+      draftConnectionMode,
+      draftRelaySiteId,
+    } = get();
+    const unitLimit = getEffectiveUnitCount(
+      draftType,
+      draftConnectionMode,
+      draftRelaySiteId,
+      null,
+      lineSlot,
+    );
     const deviceId =
       draftType === 'SRM' ? 1 : Math.min(Math.max(1, draftDeviceId), unitLimit);
     const endpoint = resolveConnectionEndpoint(
       draftConnectionMode,
       draftType,
       deviceId,
-      siteId,
+      draftRelaySiteId,
+      lineSlot,
     );
     set({
-      draftRelaySiteId: siteId,
+      draftRelayLineSlot: lineSlot,
       draftDeviceId: deviceId,
       draftIp: endpoint.ip,
       draftPort: endpoint.port,
@@ -588,6 +716,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       draftSsid,
       draftConnectionMode,
       draftRelaySiteId,
+      draftRelayLineSlot,
     } = get();
     const id = makeDeviceId(draftType, draftDeviceId);
     const mode = draftConnectionMode;
@@ -600,6 +729,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       ssid: draftSsid,
       mode,
       relaySiteId: mode === 'relay' ? draftRelaySiteId : undefined,
+      relayLineSlot: mode === 'relay' ? draftRelayLineSlot : undefined,
     };
 
     set((state) => ({
@@ -668,20 +798,26 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       draftSsid,
       draftConnectionMode,
       draftRelaySiteId,
+      draftRelayLineSlot,
       fleetMonitoring,
     } = get();
 
+    const apSsid = resolveApSsidForUnitCount(connectedWifiSsid, draftSsid);
     const unitCount = getEffectiveUnitCount(
       'EMS',
       draftConnectionMode,
       draftRelaySiteId,
-      connectedWifiSsid,
+      apSsid,
+      draftRelayLineSlot,
     );
-    if (unitCount <= 1 || fleetMonitoring) {
+    if (unitCount <= 1) {
+      if (fleetMonitoring) {
+        get().stopFleetMonitoring();
+      }
       return;
     }
 
-    const ssid = connectedWifiSsid ?? draftSsid;
+    const ssid = apSsid ?? draftSsid;
     const fleetDevices: DeviceConfig[] = Array.from({ length: unitCount }, (_, index) => {
       const deviceId = index + 1;
       const id = makeDeviceId('EMS', deviceId);
@@ -690,6 +826,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         'EMS',
         deviceId,
         draftRelaySiteId,
+        draftRelayLineSlot,
       );
       return {
         id,
@@ -700,15 +837,20 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         ssid,
         mode: draftConnectionMode,
         relaySiteId: draftConnectionMode === 'relay' ? draftRelaySiteId : undefined,
+        relayLineSlot: draftConnectionMode === 'relay' ? draftRelayLineSlot : undefined,
       };
     });
 
     set((state) => {
       const equipmentStatus = { ...state.equipmentStatus };
       const deviceSettings = { ...state.deviceSettings };
+      const fleetLastRxAt: Record<string, number> = {};
       for (const device of fleetDevices) {
-        equipmentStatus[device.id] = equipmentStatus[device.id] ?? defaultEquipmentStatus();
+        if (device.id !== state.activeDeviceId) {
+          delete equipmentStatus[device.id];
+        }
         deviceSettings[device.id] = deviceSettings[device.id] ?? defaultDeviceSettings();
+        equipmentStatus[device.id] = equipmentStatus[device.id] ?? defaultEquipmentStatus();
       }
 
       const mergedDevices = [...state.devices];
@@ -728,6 +870,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         devices: mergedDevices,
         equipmentStatus,
         deviceSettings,
+        fleetLastRxAt,
       };
     });
 
@@ -747,15 +890,21 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   connectFleetUnit: async (unitNumber: number) => {
-    const { activeDeviceId, connectionStatus, draftConnectionMode, draftRelaySiteId } = get();
+    const {
+      activeDeviceId,
+      connectionStatus,
+      draftConnectionMode,
+      draftRelaySiteId,
+      draftRelayLineSlot,
+      connectedWifiSsid,
+      draftSsid,
+      fleetMonitoring,
+      fleetLastRxAt,
+    } = get();
     const id = makeDeviceId('EMS', unitNumber);
 
     if (activeDeviceId === id && connectionStatus[id] === 'connected') {
       return;
-    }
-
-    if (activeDeviceId && connectionStatus[activeDeviceId] === 'connected') {
-      get().disconnectActive();
     }
 
     const endpoint = resolveConnectionEndpoint(
@@ -763,7 +912,45 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       'EMS',
       unitNumber,
       draftRelaySiteId,
+      draftRelayLineSlot,
     );
+
+    if (fleetMonitoring && draftConnectionMode !== 'simulator') {
+      if (activeDeviceId && activeDeviceId !== id && connectionStatus[activeDeviceId] === 'connected') {
+        get().disconnectActive();
+      }
+
+      const apSsid = resolveApSsidForUnitCount(connectedWifiSsid, draftSsid);
+      const unitCount = getEffectiveUnitCount(
+        'EMS',
+        draftConnectionMode,
+        draftRelaySiteId,
+        apSsid,
+        draftRelayLineSlot,
+      );
+      const lastRx = fleetLastRxAt[id];
+      const hasRecentRx =
+        lastRx != null && Date.now() - lastRx <= resolveFleetStaleThresholdMs(unitCount);
+
+      set({
+        activeDeviceId: id,
+        draftType: 'EMS',
+        draftDeviceId: unitNumber,
+        draftIp: endpoint.ip,
+        draftPort: endpoint.port,
+        connectionStatus: {
+          ...get().connectionStatus,
+          [id]: hasRecentRx ? 'connected' : 'connecting',
+        },
+        commFailure: !hasRecentRx,
+      });
+      return;
+    }
+
+    if (activeDeviceId && connectionStatus[activeDeviceId] === 'connected') {
+      get().disconnectActive();
+    }
+
     set({
       draftType: 'EMS',
       draftDeviceId: unitNumber,

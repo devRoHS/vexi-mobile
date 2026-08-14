@@ -3,10 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   formatConnectionTargetForMode,
-  getConfiguredRelaySites,
   getEffectiveUnitCount,
-  getRelayUnitLabel,
 } from '../../config/network';
+import { RelayConnectionSelectors } from '../RelayConnectionSelectors';
 import { useConnectedWifiProfile } from '../../hooks/useConnectedWifiProfile';
 import { useDeviceStore } from '../../stores/deviceStore';
 import type { DeviceType } from '../../types/device';
@@ -33,14 +32,19 @@ export function OperatorConnectionCard() {
     draftIp,
     draftPort,
     draftConnectionMode,
+    draftRelayLine,
+    draftRelayArea,
     draftRelaySiteId,
+    draftRelayLineSlot,
     activeDeviceId,
     connectionStatus,
     commFailure,
     setDraftType,
     setDraftDeviceId,
     setDraftConnectionMode,
-    setDraftRelaySite,
+    setDraftRelayLine,
+    setDraftRelayArea,
+    setDraftRelayLineSlot,
     connectDraft,
     disconnectActive,
   } = useDeviceStore();
@@ -56,12 +60,12 @@ export function OperatorConnectionCard() {
     draftConnectionMode,
     draftRelaySiteId,
     connectedWifiSsid,
+    draftRelayLineSlot,
   );
   const unitOptions = Array.from({ length: unitLimit }, (_, index) => index + 1);
   const isSrm = draftType === 'SRM';
   const isRelayMode = draftConnectionMode === 'relay';
-  const relaySites = getConfiguredRelaySites();
-  const relayUnitLabel = isRelayMode ? getRelayUnitLabel(draftRelaySiteId, draftDeviceId) : undefined;
+  const isApMode = draftConnectionMode === 'device';
   const wifiProfileNote =
     wifi.profile && wifi.profile.type === draftType
       ? `Wi-Fi ${wifi.ssid} — ${wifi.profile.unitCount}대`
@@ -78,6 +82,7 @@ export function OperatorConnectionCard() {
     draftType,
     draftDeviceId,
     draftRelaySiteId,
+    draftRelayLineSlot,
   );
 
   return (
@@ -149,36 +154,27 @@ export function OperatorConnectionCard() {
           </View>
 
           {isRelayMode ? (
-            <>
-              <Text style={styles.fieldLabel}>현장 서버</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.unitScroll}
-              >
-                {relaySites.map((site) => {
-                  const selected = draftRelaySiteId === site.id;
-                  return (
-                    <Pressable
-                      key={site.id}
-                      onPress={() => setDraftRelaySite(site.id)}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                        {site.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </>
+            <RelayConnectionSelectors
+              variant="compact"
+              draftRelayLine={draftRelayLine}
+              draftRelayArea={draftRelayArea}
+              draftRelaySiteId={draftRelaySiteId}
+              draftRelayLineSlot={draftRelayLineSlot}
+              draftDeviceId={draftDeviceId}
+              draftType={draftType}
+              onFactoryLineChange={setDraftRelayLine}
+              onAreaChange={setDraftRelayArea}
+              onLineSlotChange={setDraftRelayLineSlot}
+              onUnitChange={setDraftDeviceId}
+            />
           ) : null}
 
-          {isSrm ? (
-            <Text style={styles.fixedUnitNote}>SRM — 1대 고정 (192.168.10.11)</Text>
-          ) : (
+          {isApMode && !isSrm ? (
             <>
-              <Text style={styles.fieldLabel}>호기{relayUnitLabel ? ` (${relayUnitLabel})` : ''}</Text>
+              <Text style={styles.fieldLabel}>호기</Text>
+              <Text style={styles.wifiNote}>
+                AP 연결 시 SSID로 라인·대수가 정해집니다.
+              </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.unitScroll}>
                 {unitOptions.map((id) => {
                   const selected = draftDeviceId === id;
@@ -194,12 +190,16 @@ export function OperatorConnectionCard() {
                 })}
               </ScrollView>
             </>
-          )}
+          ) : null}
+
+          {isApMode && isSrm ? (
+            <Text style={styles.fixedUnitNote}>SRM — 1대 고정 (192.168.10.11)</Text>
+          ) : null}
 
           <Text style={styles.fieldLabel}>대상</Text>
           <Text style={styles.ipValue}>{summary}</Text>
           {isRelayMode ? (
-            <Text style={styles.wifiNote}>NAT 포트 {draftPort} → 설비 UDP 9000</Text>
+            <Text style={styles.wifiNote}>NAT 포트 {draftPort} → 설비 UDP 9000 · dstIndex {draftDeviceId}</Text>
           ) : null}
 
           <View style={styles.buttonRow}>

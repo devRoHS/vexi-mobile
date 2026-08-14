@@ -53,22 +53,28 @@ export function resolveFleetLinkTone(options: {
     return { tone: 'error', label: '에러' };
   }
 
+  const fleetLive =
+    fleetMonitoring &&
+    lastRxAt != null &&
+    now - lastRxAt <= staleThresholdMs;
+
   if (activeDeviceId === deviceId) {
+    if (connectionStatus === 'connected' || fleetLive) {
+      return { tone: 'active', label: '조작 연결' };
+    }
     if (connectionStatus === 'connecting') {
       return { tone: 'connecting', label: '조작 연결 중' };
-    }
-    if (connectionStatus === 'connected') {
-      return { tone: 'active', label: '조작 연결' };
     }
     if (connectionStatus === 'error') {
       return { tone: 'stale', label: '조작 오류' };
     }
   }
 
+  if (fleetLive) {
+    return { tone: 'live', label: '모니터링' };
+  }
+
   if (fleetMonitoring && lastRxAt != null) {
-    if (now - lastRxAt <= staleThresholdMs) {
-      return { tone: 'live', label: '모니터링' };
-    }
     return { tone: 'stale', label: '응답 지연' };
   }
 

@@ -1,14 +1,13 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   formatConnectionTargetForMode,
-  getConfiguredRelaySites,
   getEffectiveUnitCount,
-  getRelayUnitLabel,
   getUdpPort,
 } from '../config/network';
 import { ControlButton } from '../components/ControlButton';
 import { Panel } from '../components/Panel';
+import { RelayConnectionSelectors } from '../components/RelayConnectionSelectors';
 import { StatusBadge } from '../components/StatusBadge';
 import { useDeviceStore } from '../stores/deviceStore';
 import { colors } from '../theme/colors';
@@ -20,10 +19,12 @@ export function ConnectionSettingsPanel() {
   const {
     draftType,
     draftDeviceId,
-    draftIp,
     draftPort,
     draftConnectionMode,
+    draftRelayLine,
+    draftRelayArea,
     draftRelaySiteId,
+    draftRelayLineSlot,
     activeDeviceId,
     connectionStatus,
     equipmentStatus,
@@ -31,7 +32,9 @@ export function ConnectionSettingsPanel() {
     setDraftType,
     setDraftDeviceId,
     setDraftConnectionMode,
-    setDraftRelaySite,
+    setDraftRelayLine,
+    setDraftRelayArea,
+    setDraftRelayLineSlot,
     connectDraft,
     disconnectActive,
   } = useDeviceStore();
@@ -40,7 +43,7 @@ export function ConnectionSettingsPanel() {
   const status = activeDeviceId ? connectionStatus[activeDeviceId] : 'disconnected';
   const isCommOk = status === 'connected' && !commFailure;
   const isRelayMode = draftConnectionMode === 'relay';
-  const relaySites = getConfiguredRelaySites();
+  const isApMode = draftConnectionMode === 'device';
   const unitOptions = Array.from(
     {
       length: getEffectiveUnitCount(
@@ -48,15 +51,15 @@ export function ConnectionSettingsPanel() {
         draftConnectionMode,
         draftRelaySiteId,
         null,
+        draftRelayLineSlot,
       ),
     },
     (_, index) => index + 1,
   );
   const isSrm = draftType === 'SRM';
-  const relayUnitLabel = isRelayMode ? getRelayUnitLabel(draftRelaySiteId, draftDeviceId) : undefined;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <View style={styles.container}>
       <Panel title="연결 장치 정보">
         <View style={styles.row}>
           <Text style={styles.label}>장치 타입</Text>
@@ -111,23 +114,6 @@ export function ConnectionSettingsPanel() {
           ))}
         </View>
 
-        {isRelayMode ? (
-          <>
-            <Text style={styles.fieldLabel}>현장 서버</Text>
-            <View style={styles.selectorRow}>
-              {relaySites.map((site) => (
-                <Pressable key={site.id} onPress={() => setDraftRelaySite(site.id)}>
-                  <StatusBadge
-                    label={site.label}
-                    tone={draftRelaySiteId === site.id ? 'blue' : 'gray'}
-                    compact
-                  />
-                </Pressable>
-              ))}
-            </View>
-          </>
-        ) : null}
-
         <Text style={styles.fieldLabel}>설비 종류</Text>
         <View style={styles.selectorRow}>
           {deviceTypes.map((type) => (
@@ -137,11 +123,25 @@ export function ConnectionSettingsPanel() {
           ))}
         </View>
 
-        {isSrm ? (
-          <Text style={styles.hint}>SRM — 1대 고정</Text>
-        ) : (
+        {isRelayMode ? (
+          <RelayConnectionSelectors
+            draftRelayLine={draftRelayLine}
+            draftRelayArea={draftRelayArea}
+            draftRelaySiteId={draftRelaySiteId}
+            draftRelayLineSlot={draftRelayLineSlot}
+            draftDeviceId={draftDeviceId}
+            draftType={draftType}
+            onFactoryLineChange={setDraftRelayLine}
+            onAreaChange={setDraftRelayArea}
+            onLineSlotChange={setDraftRelayLineSlot}
+            onUnitChange={setDraftDeviceId}
+          />
+        ) : null}
+
+        {isApMode && !isSrm ? (
           <>
-            <Text style={styles.fieldLabel}>호기{relayUnitLabel ? ` (${relayUnitLabel})` : ''}</Text>
+            <Text style={styles.fieldLabel}>호기</Text>
+            <Text style={styles.hint}>AP SSID로 라인·대수가 결정됩니다.</Text>
             <View style={styles.selectorRow}>
               {unitOptions.map((id) => (
                 <Pressable key={id} onPress={() => setDraftDeviceId(id)}>
@@ -154,7 +154,9 @@ export function ConnectionSettingsPanel() {
               ))}
             </View>
           </>
-        )}
+        ) : null}
+
+        {isApMode && isSrm ? <Text style={styles.hint}>SRM — 1대 고정</Text> : null}
 
         <Text style={styles.fieldLabel}>대상</Text>
         <Text style={styles.readOnlyIp}>
@@ -163,11 +165,14 @@ export function ConnectionSettingsPanel() {
             draftType,
             draftDeviceId,
             draftRelaySiteId,
+            draftRelayLineSlot,
           )}
         </Text>
 
         {isRelayMode ? (
-          <Text style={styles.hint}>NAT 포트 {draftPort} → 설비 UDP 9000</Text>
+          <Text style={styles.hint}>
+            NAT 포트 {draftPort} (라인) → 설비 UDP 9000 · 패킷 dstIndex {draftDeviceId} (호기)
+          </Text>
         ) : (
           <>
             <Text style={styles.fieldLabel}>UDP 포트</Text>
@@ -180,7 +185,7 @@ export function ConnectionSettingsPanel() {
           <ControlButton label="끊기" tone="red" onPress={disconnectActive} />
         </View>
       </Panel>
-    </ScrollView>
+    </View>
   );
 }
 

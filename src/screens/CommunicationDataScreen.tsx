@@ -5,6 +5,7 @@ import { ControlButton } from '../components/ControlButton';
 import { useDeviceStore } from '../stores/deviceStore';
 import { colors } from '../theme/colors';
 import { isStatusPollHex } from '../utils/commTrace';
+import { ConnectionSettingsPanel } from './ConnectionSettingsPanel';
 
 type LogFilter = 'control' | 'tx' | 'rx' | 'all';
 
@@ -25,6 +26,7 @@ function matchesFilter(item: { direction: string; hex: string; label?: string },
 export function CommunicationDataScreen() {
   const { commLogs, lastTxLog, lastRxLog, clearLogs } = useDeviceStore();
   const [filter, setFilter] = useState<LogFilter>('control');
+  const [showSettings, setShowSettings] = useState(true);
 
   const filteredLogs = useMemo(
     () => commLogs.filter((item) => matchesFilter(item, filter)),
@@ -33,50 +35,62 @@ export function CommunicationDataScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>D. 통신 데이터</Text>
-        <ControlButton label="로그 지우기" onPress={clearLogs} />
-      </View>
-
-      <View style={styles.pinned}>
-        <Text style={styles.pinnedTitle}>최근 제어 TX</Text>
-        {lastTxLog ? (
-          <>
-            <Text style={styles.pinnedMeta}>
-              [{lastTxLog.label ?? '-'}] {lastTxLog.timestamp}
-              {lastTxLog.delivered === false ? ' · 미송신' : ' · 송신'}
-            </Text>
-            <Text style={styles.pinnedHex} selectable>
-              {lastTxLog.hex}
-            </Text>
-          </>
-        ) : (
-          <Text style={styles.pinnedEmpty}>아직 제어 TX 없음</Text>
-        )}
-        {lastRxLog ? (
-          <Text style={styles.pinnedRx} numberOfLines={2}>
-            최근 RX: {lastRxLog.timestamp} — {lastRxLog.hex.slice(0, 80)}…
-          </Text>
-        ) : null}
-      </View>
-
-      <View style={styles.filterRow}>
-        {filters.map((f) => (
-          <Pressable
-            key={f.id}
-            onPress={() => setFilter(f.id)}
-            style={[styles.filterChip, filter === f.id && styles.filterChipActive]}
-          >
-            <Text style={[styles.filterLabel, filter === f.id && styles.filterLabelActive]}>{f.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
       <FlatList
         data={filteredLogs}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Text style={styles.empty}>해당 필터 로그가 없습니다.</Text>}
+        ListHeaderComponent={
+          <>
+            <Pressable style={styles.settingsToggle} onPress={() => setShowSettings((v) => !v)}>
+              <Text style={styles.settingsToggleText}>
+                {showSettings ? '▲ 통신설정 접기' : '▼ 통신설정 펼치기'}
+              </Text>
+            </Pressable>
+            {showSettings ? <ConnectionSettingsPanel /> : null}
+
+            <View style={styles.header}>
+              <Text style={styles.title}>D. 통신 데이터</Text>
+              <ControlButton label="로그 지우기" onPress={clearLogs} />
+            </View>
+
+            <View style={styles.pinned}>
+              <Text style={styles.pinnedTitle}>최근 제어 TX</Text>
+              {lastTxLog ? (
+                <>
+                  <Text style={styles.pinnedMeta}>
+                    [{lastTxLog.label ?? '-'}] {lastTxLog.timestamp}
+                    {lastTxLog.delivered === false ? ' · 미송신' : ' · 송신'}
+                  </Text>
+                  <Text style={styles.pinnedHex} selectable>
+                    {lastTxLog.hex}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.pinnedEmpty}>아직 제어 TX 없음</Text>
+              )}
+              {lastRxLog ? (
+                <Text style={styles.pinnedRx} numberOfLines={2}>
+                  최근 RX: {lastRxLog.timestamp} — {lastRxLog.hex.slice(0, 80)}…
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.filterRow}>
+              {filters.map((f) => (
+                <Pressable
+                  key={f.id}
+                  onPress={() => setFilter(f.id)}
+                  style={[styles.filterChip, filter === f.id && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterLabel, filter === f.id && styles.filterLabelActive]}>
+                    {f.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        }
         renderItem={({ item }) => (
           <View style={[styles.logItem, item.direction === 'TX' && styles.logItemTx]}>
             <Text style={styles.logMeta}>
@@ -201,5 +215,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.textMuted,
     marginTop: 24,
+  },
+  settingsToggle: {
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    backgroundColor: colors.panel,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  settingsToggleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.blue,
+    textAlign: 'center',
   },
 });
