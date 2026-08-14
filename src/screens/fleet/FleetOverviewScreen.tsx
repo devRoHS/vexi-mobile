@@ -4,7 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 
 import { FleetUnitCard } from '../../components/FleetUnitCard';
 import { Panel } from '../../components/Panel';
-import { getUnitCountLimit } from '../../config/network';
+import { getEffectiveUnitCount } from '../../config/network';
 import { useConnectedWifiProfile } from '../../hooks/useConnectedWifiProfile';
 import { useDeviceStore } from '../../stores/deviceStore';
 import { colors } from '../../theme/colors';
@@ -23,7 +23,14 @@ function makeFleetDeviceId(unitNumber: number): string {
 
 export function FleetOverviewScreen() {
   const { ssid: connectedSsid } = useConnectedWifiProfile(true);
-  const unitCount = getUnitCountLimit('EMS', connectedSsid);
+  const draftConnectionMode = useDeviceStore((s) => s.draftConnectionMode);
+  const draftRelaySiteId = useDeviceStore((s) => s.draftRelaySiteId);
+  const unitCount = getEffectiveUnitCount(
+    'EMS',
+    draftConnectionMode,
+    draftRelaySiteId,
+    connectedSsid,
+  );
 
   const activeDeviceId = useDeviceStore((s) => s.activeDeviceId);
   const connectionStatus = useDeviceStore((s) => s.connectionStatus);

@@ -4,7 +4,7 @@ export type DeviceType = 'EMS' | 'RTV' | 'SRM';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
-export type ConnectionMode = 'device' | 'simulator';
+export type ConnectionMode = 'device' | 'simulator' | 'relay';
 
 export interface DeviceConfig {
   id: string;
@@ -15,6 +15,8 @@ export interface DeviceConfig {
   ssid?: string;
   firmware?: string;
   mode?: ConnectionMode;
+  /** 서버 경유 모드 — relaySites.ts 프로필 ID */
+  relaySiteId?: string;
 }
 
 export interface EquipmentStatus {
@@ -175,6 +177,7 @@ export const defaultEquipmentStatus = (): EquipmentStatus => ({
   emsMoveJob: {
     jobId: 0,
     jobLabel: '0 / 작업없음',
+    from: 'S0-P0',
     to: 'S0-P0',
     processStatus: '지령없음',
     processStep: '지령없음',

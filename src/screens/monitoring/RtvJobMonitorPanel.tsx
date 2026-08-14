@@ -56,6 +56,7 @@ export function RtvJobMonitorPanel({ transfer, move }: RtvJobMonitorPanelProps) 
         title="피딩2 이동 작업"
         fields={[
           { label: '작업', value: moveJob.jobLabel },
+          { label: 'FROM', value: moveJob.from },
           { label: 'TO', value: moveJob.to },
           { label: '처리상태', value: moveJob.processStatus },
           { label: '처리단계', value: moveJob.processStep },

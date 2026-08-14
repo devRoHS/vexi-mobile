@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 
 import {
+  getDefaultRelaySiteId,
   getDefaultSsid,
+  getEffectiveUnitCount,
   getEquipmentIp,
   getUdpPort,
   getUnitCountLimit,
   lookupApProfile,
+  resolveConnectionEndpoint,
   resolveSsidForType,
 } from '../config/network';
 import type { ControlCommand } from '../protocol/packet';
@@ -104,6 +107,7 @@ interface DeviceStore {
   draftPort: number;
   draftSsid: string;
   draftConnectionMode: ConnectionMode;
+  draftRelaySiteId: string;
   commFailure: boolean;
   connectedWifiSsid: string | null;
 
@@ -113,6 +117,7 @@ interface DeviceStore {
   setDraftPort: (port: number) => void;
   setDraftSsid: (ssid: string) => void;
   setDraftConnectionMode: (mode: ConnectionMode) => void;
+  setDraftRelaySite: (siteId: string) => void;
   setConnectedWifiSsid: (ssid: string | null) => void;
   applyApProfileFromSsid: (ssid: string) => void;
   setActiveDevice: (id: string | null) => void;
@@ -443,49 +448,80 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   lastRxLog: null,
   draftType: 'EMS',
   draftDeviceId: 1,
-  draftIp: getEquipmentIp('EMS', 1),
-  draftPort: getUdpPort('EMS'),
+  draftIp: resolveConnectionEndpoint('relay', 'EMS', 1, getDefaultRelaySiteId()).ip,
+  draftPort: resolveConnectionEndpoint('relay', 'EMS', 1, getDefaultRelaySiteId()).port,
   draftSsid: getDefaultSsid('EMS'),
-  draftConnectionMode: 'device',
+  draftConnectionMode: 'relay',
+  draftRelaySiteId: getDefaultRelaySiteId(),
   commFailure: true,
   connectedWifiSsid: null,
 
   setDraftType: (type) => {
-    const { connectedWifiSsid } = get();
-    const unitLimit = getUnitCountLimit(type, connectedWifiSsid);
+    const { connectedWifiSsid, draftConnectionMode, draftRelaySiteId } = get();
+    const unitLimit = getEffectiveUnitCount(type, draftConnectionMode, draftRelaySiteId, connectedWifiSsid);
     const deviceId =
       type === 'SRM' ? 1 : Math.min(Math.max(1, get().draftDeviceId), unitLimit);
     const { draftSsid } = get();
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      type,
+      deviceId,
+      draftRelaySiteId,
+    );
     set({
       draftType: type,
       draftDeviceId: deviceId,
       draftSsid: resolveSsidForType(type, draftSsid),
-      draftPort: getUdpPort(type),
-      draftIp: getEquipmentIp(type, deviceId),
+      draftPort: endpoint.port,
+      draftIp: endpoint.ip,
     });
   },
   setDraftDeviceId: (id) => {
-    const { draftType, connectedWifiSsid } = get();
-    const unitLimit = getUnitCountLimit(draftType, connectedWifiSsid);
+    const { draftType, connectedWifiSsid, draftConnectionMode, draftRelaySiteId } = get();
+    const unitLimit = getEffectiveUnitCount(
+      draftType,
+      draftConnectionMode,
+      draftRelaySiteId,
+      connectedWifiSsid,
+    );
     const deviceId =
       draftType === 'SRM' ? 1 : Math.min(Math.max(1, id), unitLimit);
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      draftType,
+      deviceId,
+      draftRelaySiteId,
+    );
     set({
       draftDeviceId: deviceId,
-      draftIp: getEquipmentIp(draftType, deviceId),
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
     });
   },
   setDraftIp: (ip) => set({ draftIp: ip }),
   setDraftPort: (port) => set({ draftPort: port }),
   setDraftSsid: (ssid) => set({ draftSsid: ssid }),
   setConnectedWifiSsid: (ssid) => {
-    const { draftType, draftDeviceId } = get();
-    const unitLimit = getUnitCountLimit(draftType, ssid);
+    const { draftType, draftDeviceId, draftConnectionMode, draftRelaySiteId } = get();
+    const unitLimit = getEffectiveUnitCount(
+      draftType,
+      draftConnectionMode,
+      draftRelaySiteId,
+      ssid,
+    );
     const deviceId =
       draftType === 'SRM' ? 1 : Math.min(Math.max(1, draftDeviceId), unitLimit);
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      draftType,
+      deviceId,
+      draftRelaySiteId,
+    );
     set({
       connectedWifiSsid: ssid,
       draftDeviceId: deviceId,
-      draftIp: getEquipmentIp(draftType, deviceId),
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
     });
   },
   applyApProfileFromSsid: (ssid) => {
@@ -493,23 +529,47 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     if (!profile) {
       return;
     }
+    const { draftConnectionMode, draftRelaySiteId } = get();
     const deviceId = Math.min(Math.max(1, get().draftDeviceId), profile.unitCount);
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      profile.type,
+      profile.type === 'SRM' ? 1 : deviceId,
+      draftRelaySiteId,
+    );
     set({
       draftType: profile.type,
       draftDeviceId: profile.type === 'SRM' ? 1 : deviceId,
       draftSsid: ssid,
-      draftPort: getUdpPort(profile.type),
-      draftIp: getEquipmentIp(profile.type, profile.type === 'SRM' ? 1 : deviceId),
+      draftPort: endpoint.port,
+      draftIp: endpoint.ip,
     });
   },
   setDraftConnectionMode: (mode) => {
-    const { draftType, draftDeviceId } = get();
+    const { draftType, draftDeviceId, draftRelaySiteId } = get();
+    const endpoint = resolveConnectionEndpoint(mode, draftType, draftDeviceId, draftRelaySiteId);
     set({
       draftConnectionMode: mode,
-      draftIp:
-        mode === 'simulator'
-          ? '127.0.0.1'
-          : getEquipmentIp(draftType, draftDeviceId),
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
+    });
+  },
+  setDraftRelaySite: (siteId) => {
+    const { draftType, draftDeviceId, draftConnectionMode } = get();
+    const unitLimit = getEffectiveUnitCount(draftType, draftConnectionMode, siteId, null);
+    const deviceId =
+      draftType === 'SRM' ? 1 : Math.min(Math.max(1, draftDeviceId), unitLimit);
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      draftType,
+      deviceId,
+      siteId,
+    );
+    set({
+      draftRelaySiteId: siteId,
+      draftDeviceId: deviceId,
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
     });
   },
 
@@ -520,8 +580,15 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   connectDraft: async () => {
-    const { draftType, draftDeviceId, draftIp, draftPort, draftSsid, draftConnectionMode } =
-      get();
+    const {
+      draftType,
+      draftDeviceId,
+      draftIp,
+      draftPort,
+      draftSsid,
+      draftConnectionMode,
+      draftRelaySiteId,
+    } = get();
     const id = makeDeviceId(draftType, draftDeviceId);
     const mode = draftConnectionMode;
     const device: DeviceConfig = {
@@ -532,6 +599,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       port: draftPort,
       ssid: draftSsid,
       mode,
+      relaySiteId: mode === 'relay' ? draftRelaySiteId : undefined,
     };
 
     set((state) => ({
@@ -595,8 +663,20 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   startFleetMonitoring: () => {
-    const { connectedWifiSsid, draftSsid, draftPort, draftConnectionMode, fleetMonitoring } = get();
-    const unitCount = getUnitCountLimit('EMS', connectedWifiSsid);
+    const {
+      connectedWifiSsid,
+      draftSsid,
+      draftConnectionMode,
+      draftRelaySiteId,
+      fleetMonitoring,
+    } = get();
+
+    const unitCount = getEffectiveUnitCount(
+      'EMS',
+      draftConnectionMode,
+      draftRelaySiteId,
+      connectedWifiSsid,
+    );
     if (unitCount <= 1 || fleetMonitoring) {
       return;
     }
@@ -605,14 +685,21 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
     const fleetDevices: DeviceConfig[] = Array.from({ length: unitCount }, (_, index) => {
       const deviceId = index + 1;
       const id = makeDeviceId('EMS', deviceId);
+      const endpoint = resolveConnectionEndpoint(
+        draftConnectionMode,
+        'EMS',
+        deviceId,
+        draftRelaySiteId,
+      );
       return {
         id,
         type: 'EMS',
         deviceId,
-        ip: getEquipmentIp('EMS', deviceId),
-        port: draftPort || getUdpPort('EMS'),
+        ip: endpoint.ip,
+        port: endpoint.port,
         ssid,
         mode: draftConnectionMode,
+        relaySiteId: draftConnectionMode === 'relay' ? draftRelaySiteId : undefined,
       };
     });
 
@@ -660,7 +747,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   connectFleetUnit: async (unitNumber: number) => {
-    const { activeDeviceId, connectionStatus, draftConnectionMode } = get();
+    const { activeDeviceId, connectionStatus, draftConnectionMode, draftRelaySiteId } = get();
     const id = makeDeviceId('EMS', unitNumber);
 
     if (activeDeviceId === id && connectionStatus[id] === 'connected') {
@@ -671,11 +758,17 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       get().disconnectActive();
     }
 
+    const endpoint = resolveConnectionEndpoint(
+      draftConnectionMode,
+      'EMS',
+      unitNumber,
+      draftRelaySiteId,
+    );
     set({
       draftType: 'EMS',
       draftDeviceId: unitNumber,
-      draftIp: getEquipmentIp('EMS', unitNumber),
-      draftPort: getUdpPort('EMS'),
+      draftIp: endpoint.ip,
+      draftPort: endpoint.port,
     });
 
     if (draftConnectionMode === 'simulator') {

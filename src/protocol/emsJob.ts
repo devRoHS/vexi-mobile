@@ -89,6 +89,7 @@ export interface EmsCargoJobStatus {
 export interface EmsMoveJobStatus {
   jobId: number;
   jobLabel: string;
+  from: string;
   to: string;
   processStatus: string;
   processStep: string;
@@ -112,6 +113,7 @@ export function emptyEmsMoveJobStatus(): EmsMoveJobStatus {
   return {
     jobId: 0,
     jobLabel: '0 / 작업없음',
+    from: 'S0-P0',
     to: 'S0-P0',
     processStatus: '지령없음',
     processStep: '지령없음',
@@ -216,6 +218,7 @@ export function parseEmsJobStatus(mapBytes: number[]): {
   const move: EmsMoveJobStatus = {
     jobId: hasMoveJob ? jobId : 0,
     jobLabel: hasMoveJob ? `${jobId} / ${orderLabel}` : '0 / 작업없음',
+    from: hasMoveJob ? formatStationPosition(currentStation) : 'S0-P0',
     to: hasMoveJob ? formatStationPosition(loadStation) : 'S0-P0',
     processStatus: hasMoveJob ? statusLabel : '지령없음',
     processStep: hasMoveJob ? stepLabel : '지령없음',

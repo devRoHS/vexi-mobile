@@ -6,8 +6,13 @@ import {
   getUnitCountLimit,
   MAX_UNITS,
   formatConnectionTarget,
+  formatConnectionTargetForMode,
   lookupApProfile,
+  getRelayConnectionTarget,
+  getRelayPort,
+  RELAY_PORT_BASE,
 } from '../src/config/network.ts';
+import { getRelaySite } from '../src/config/relaySites.ts';
 
 assert.equal(getUdpPort('EMS'), 9000);
 assert.equal(getUdpPort('RTV'), 9000);
@@ -35,5 +40,32 @@ assert.equal(getUnitCountLimit('RTV', 'RTV-SY-BF12-AP01'), 2);
 const g01 = lookupApProfile('SR50H-G01-AP01');
 assert.equal(g01?.unitCount, 3);
 assert.equal(g01?.type, 'EMS');
+
+assert.equal(RELAY_PORT_BASE, 20080);
+assert.equal(getRelayPort({ portBase: RELAY_PORT_BASE }, 1), 20081);
+assert.equal(getRelayPort({ portBase: RELAY_PORT_BASE }, 12), 20092);
+
+const pcrGt = getRelaySite('pcr-gt');
+assert.equal(pcrGt?.serverExternalIp, '10.1.237.37');
+assert.equal(pcrGt?.unitCount, 12);
+assert.equal(pcrGt?.natConfigured, true);
+
+const tbrGt = getRelaySite('tbr-gt');
+assert.equal(tbrGt?.serverExternalIp, '10.1.237.52');
+assert.equal(tbrGt?.unitCount, 7);
+
+const relayTarget = getRelayConnectionTarget('pcr-gt', 3);
+assert.equal(relayTarget?.ip, '10.1.237.37');
+assert.equal(relayTarget?.port, 20083);
+assert.equal(relayTarget?.unitLabel, '300(C)');
+
+assert.equal(
+  formatConnectionTargetForMode('relay', 'EMS', 1, 'tbr-gt'),
+  '10.1.237.52:20081 (1호기 NG)',
+);
+assert.equal(
+  formatConnectionTargetForMode('device', 'EMS', 2),
+  '192.168.100.102:9000 (2호기)',
+);
 
 console.log('Network config tests passed.');

@@ -1,6 +1,12 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { MAX_UNITS, getUdpPort } from '../config/network';
+import {
+  formatConnectionTargetForMode,
+  getConfiguredRelaySites,
+  getEffectiveUnitCount,
+  getRelayUnitLabel,
+  getUdpPort,
+} from '../config/network';
 import { ControlButton } from '../components/ControlButton';
 import { Panel } from '../components/Panel';
 import { StatusBadge } from '../components/StatusBadge';
@@ -15,12 +21,17 @@ export function ConnectionSettingsPanel() {
     draftType,
     draftDeviceId,
     draftIp,
+    draftPort,
+    draftConnectionMode,
+    draftRelaySiteId,
     activeDeviceId,
     connectionStatus,
     equipmentStatus,
     commFailure,
     setDraftType,
     setDraftDeviceId,
+    setDraftConnectionMode,
+    setDraftRelaySite,
     connectDraft,
     disconnectActive,
   } = useDeviceStore();
@@ -28,8 +39,21 @@ export function ConnectionSettingsPanel() {
   const activeStatus = activeDeviceId ? equipmentStatus[activeDeviceId] : undefined;
   const status = activeDeviceId ? connectionStatus[activeDeviceId] : 'disconnected';
   const isCommOk = status === 'connected' && !commFailure;
-  const unitOptions = Array.from({ length: MAX_UNITS[draftType] }, (_, index) => index + 1);
+  const isRelayMode = draftConnectionMode === 'relay';
+  const relaySites = getConfiguredRelaySites();
+  const unitOptions = Array.from(
+    {
+      length: getEffectiveUnitCount(
+        draftType,
+        draftConnectionMode,
+        draftRelaySiteId,
+        null,
+      ),
+    },
+    (_, index) => index + 1,
+  );
   const isSrm = draftType === 'SRM';
+  const relayUnitLabel = isRelayMode ? getRelayUnitLabel(draftRelaySiteId, draftDeviceId) : undefined;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -69,6 +93,41 @@ export function ConnectionSettingsPanel() {
       </Panel>
 
       <Panel title="통신설정">
+        <Text style={styles.fieldLabel}>연결 방식</Text>
+        <View style={styles.selectorRow}>
+          {(
+            [
+              { key: 'relay', label: '서버 경유' },
+              { key: 'device', label: '실설비(AP)' },
+            ] as const
+          ).map((item) => (
+            <Pressable key={item.key} onPress={() => setDraftConnectionMode(item.key)}>
+              <StatusBadge
+                label={item.label}
+                tone={draftConnectionMode === item.key ? 'yellow' : 'gray'}
+                compact
+              />
+            </Pressable>
+          ))}
+        </View>
+
+        {isRelayMode ? (
+          <>
+            <Text style={styles.fieldLabel}>현장 서버</Text>
+            <View style={styles.selectorRow}>
+              {relaySites.map((site) => (
+                <Pressable key={site.id} onPress={() => setDraftRelaySite(site.id)}>
+                  <StatusBadge
+                    label={site.label}
+                    tone={draftRelaySiteId === site.id ? 'blue' : 'gray'}
+                    compact
+                  />
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : null}
+
         <Text style={styles.fieldLabel}>설비 종류</Text>
         <View style={styles.selectorRow}>
           {deviceTypes.map((type) => (
@@ -82,7 +141,7 @@ export function ConnectionSettingsPanel() {
           <Text style={styles.hint}>SRM — 1대 고정</Text>
         ) : (
           <>
-            <Text style={styles.fieldLabel}>호기</Text>
+            <Text style={styles.fieldLabel}>호기{relayUnitLabel ? ` (${relayUnitLabel})` : ''}</Text>
             <View style={styles.selectorRow}>
               {unitOptions.map((id) => (
                 <Pressable key={id} onPress={() => setDraftDeviceId(id)}>
@@ -97,11 +156,24 @@ export function ConnectionSettingsPanel() {
           </>
         )}
 
-        <Text style={styles.fieldLabel}>대상 IP</Text>
-        <Text style={styles.readOnlyIp}>{draftIp}</Text>
+        <Text style={styles.fieldLabel}>대상</Text>
+        <Text style={styles.readOnlyIp}>
+          {formatConnectionTargetForMode(
+            draftConnectionMode,
+            draftType,
+            draftDeviceId,
+            draftRelaySiteId,
+          )}
+        </Text>
 
-        <Text style={styles.fieldLabel}>UDP 포트</Text>
-        <Text style={styles.readOnlyIp}>{getUdpPort(draftType)}</Text>
+        {isRelayMode ? (
+          <Text style={styles.hint}>NAT 포트 {draftPort} → 설비 UDP 9000</Text>
+        ) : (
+          <>
+            <Text style={styles.fieldLabel}>UDP 포트</Text>
+            <Text style={styles.readOnlyIp}>{getUdpPort(draftType)}</Text>
+          </>
+        )}
 
         <View style={styles.buttonRow}>
           <ControlButton label="통신 연결" tone="blue" onPress={() => void connectDraft()} />

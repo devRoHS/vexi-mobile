@@ -1,4 +1,11 @@
-import type { DeviceType } from '../types/device';
+import type { ConnectionMode, DeviceType } from '../types/device';
+import {
+  formatRelayConnectionTarget,
+  getDefaultRelaySiteId,
+  getRelayConnectionTarget,
+  getRelaySite,
+  getRelayUnitLabel,
+} from './relaySites.ts';
 
 /** EMS / RTV 설비 Wi-Fi 대역 */
 export const EQUIPMENT_SUBNET = '192.168.100';
@@ -102,6 +109,66 @@ export function formatConnectionTarget(type: DeviceType, deviceId: number): stri
   }
   return `${getEquipmentIp(type, deviceId)}:${port} (${deviceId}호기)`;
 }
+
+export function formatConnectionTargetForMode(
+  mode: ConnectionMode,
+  type: DeviceType,
+  deviceId: number,
+  relaySiteId?: string,
+): string {
+  if (mode === 'relay' && relaySiteId) {
+    return formatRelayConnectionTarget(relaySiteId, deviceId);
+  }
+  if (mode === 'simulator') {
+    return '시뮬레이터 (내장)';
+  }
+  return formatConnectionTarget(type, deviceId);
+}
+
+export function resolveConnectionEndpoint(
+  mode: ConnectionMode,
+  type: DeviceType,
+  deviceId: number,
+  relaySiteId?: string,
+): { ip: string; port: number } {
+  if (mode === 'simulator') {
+    return { ip: '127.0.0.1', port: getUdpPort(type) };
+  }
+  if (mode === 'relay' && relaySiteId) {
+    const target = getRelayConnectionTarget(relaySiteId, deviceId);
+    if (target) {
+      return { ip: target.ip, port: target.port };
+    }
+  }
+  return { ip: getEquipmentIp(type, deviceId), port: getUdpPort(type) };
+}
+
+/** relay 모드: 사이트 호기 수, device 모드: SSID/AP 프로필 기반 */
+export function getEffectiveUnitCount(
+  type: DeviceType,
+  mode: ConnectionMode,
+  relaySiteId: string | undefined,
+  connectedSsid: string | null | undefined,
+): number {
+  if (mode === 'relay' && relaySiteId) {
+    const site = getRelaySite(relaySiteId);
+    if (site?.natConfigured && site.unitCount > 0) {
+      return Math.min(site.unitCount, MAX_UNITS[type]);
+    }
+  }
+  return getUnitCountLimit(type, connectedSsid);
+}
+
+export {
+  getConfiguredRelaySites,
+  getDefaultRelaySiteId,
+  getRelayConnectionTarget,
+  getRelayPort,
+  getRelaySite,
+  getRelayUnitLabel,
+  RELAY_PORT_BASE,
+} from './relaySites.ts';
+export type { RelaySite } from './relaySites.ts';
 
 export function getDefaultSsid(type: DeviceType): string {
   return getSsidsForType(type)[0] ?? '';

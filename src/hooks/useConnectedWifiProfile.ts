@@ -53,6 +53,11 @@ export function useConnectedWifiProfile(enabled = true) {
       return;
     }
 
+    const draftConnectionMode = useDeviceStore.getState().draftConnectionMode;
+    if (draftConnectionMode === 'relay') {
+      return;
+    }
+
     const isUdpConnected =
       activeDeviceId != null && connectionStatus[activeDeviceId] === 'connected';
     if (isUdpConnected) {

@@ -23,7 +23,12 @@ import {
   formatEmsJobNumber,
   formatEmsStationLabel,
   isLoaderSlotActive,
+  parseEmsStatusCargoJobBlock,
   parseEmsStatusJobBlock,
+  parseEmsLoaderCoreFields,
+  withLoaderCoreFields,
+  type EmsStatusCargoJobBlock,
+  type EmsStatusJobBlock,
 } from './emsStatusJob';
 
 export const EMS_RESPONSE_BODY_OFFSET = PREAMBLE_SIZE + EMS_RESPONSE_HEADER_SIZE;
@@ -200,39 +205,46 @@ export function parseEmsResponseHeader(bytes: number[]): EmsResponseHeader {
   };
 }
 
-function buildJobStatusFromLoaderTask(
-  task: ReturnType<typeof parseEmsStatusJobBlock>,
-  kind: 'cargo' | 'move',
-): EmsCargoJobStatus | EmsMoveJobStatus {
-  const active = isLoaderSlotActive(task, kind);
+function buildCargoJobStatus(task: EmsStatusCargoJobBlock): EmsCargoJobStatus {
+  const active = isLoaderSlotActive(task, 'cargo');
   const jobId = formatEmsJobNumber(task.jobNumber);
   const orderLabel =
-    task.jobCode > 0 ? describeEmsJobCode(task.jobCode) : kind === 'cargo' ? '화물반송' : '이동';
+    task.jobCode > 0 ? describeEmsJobCode(task.jobCode) : '화물반송';
   const statusLabel = describeEmsProcessStatus(task.processStatus, active);
   const stepLabel = describeEmsProcessStep(task.processStep);
-
-  if (kind === 'move') {
-    return {
-      jobId: active ? jobId : 0,
-      jobLabel: active ? `${jobId} / ${orderLabel}` : '0 / 작업없음',
-      to: active
-        ? formatEmsStationLabel(task.toStation, task.toPosition)
-        : 'S0-P0',
-      processStatus: active ? statusLabel : '지령없음',
-      processStep: active ? stepLabel : '지령없음',
-    };
-  }
 
   return {
     jobId: active ? jobId : 0,
     jobLabel: active ? `${jobId} / ${orderLabel}` : '0 / 작업없음',
-    chuckingWidth: '0',
-    loadingHeightCm: '0',
-    unloadingHeightCm: '0',
+    chuckingWidth: active ? String(task.chuckingWidth) : '0',
+    loadingHeightCm: active ? String(task.loadingHeightCm) : '0',
+    unloadingHeightCm: active ? String(task.unloadingHeightCm) : '0',
     from: active
       ? formatEmsStationLabel(task.fromStation, task.fromPosition)
       : 'S0-P0',
     to: active ? formatEmsStationLabel(task.toStation, task.toPosition) : 'S0-P0',
+    processStatus: active ? statusLabel : '지령없음',
+    processStep: active ? stepLabel : '지령없음',
+  };
+}
+
+function buildMoveJobStatus(task: EmsStatusJobBlock): EmsMoveJobStatus {
+  const active = isLoaderSlotActive(task, 'move');
+  const jobId = formatEmsJobNumber(task.jobNumber);
+  const orderLabel =
+    task.jobCode > 0 ? describeEmsJobCode(task.jobCode) : '이동';
+  const statusLabel = describeEmsProcessStatus(task.processStatus, active);
+  const stepLabel = describeEmsProcessStep(task.processStep);
+
+  return {
+    jobId: active ? jobId : 0,
+    jobLabel: active ? `${jobId} / ${orderLabel}` : '0 / 작업없음',
+    from: active
+      ? formatEmsStationLabel(task.fromStation, task.fromPosition)
+      : 'S0-P0',
+    to: active
+      ? formatEmsStationLabel(task.toStation, task.toPosition)
+      : 'S0-P0',
     processStatus: active ? statusLabel : '지령없음',
     processStep: active ? stepLabel : '지령없음',
   };
@@ -244,12 +256,19 @@ function parseEmsJobsFromStatusBody(bytes: number[]): {
 } {
   const bodyStart = EMS_RESPONSE_BODY_OFFSET;
   const body = bytes.slice(bodyStart);
-  const loader1 = parseEmsStatusJobBlock(body, EMS_STATUS_LOADER1_OFFSET);
-  const loader2 = parseEmsStatusJobBlock(body, EMS_STATUS_LOADER2_OFFSET);
+  const core = parseEmsLoaderCoreFields(body);
+  const loader1 = withLoaderCoreFields(
+    parseEmsStatusCargoJobBlock(body, EMS_STATUS_LOADER1_OFFSET),
+    core,
+  );
+  const loader2 = withLoaderCoreFields(
+    parseEmsStatusJobBlock(body, EMS_STATUS_LOADER2_OFFSET),
+    core,
+  );
 
   return {
-    cargo: buildJobStatusFromLoaderTask(loader1, 'cargo') as EmsCargoJobStatus,
-    move: buildJobStatusFromLoaderTask(loader2, 'move') as EmsMoveJobStatus,
+    cargo: buildCargoJobStatus(loader1),
+    move: buildMoveJobStatus(loader2),
   };
 }
 

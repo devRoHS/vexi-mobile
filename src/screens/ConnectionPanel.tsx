@@ -1,9 +1,13 @@
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import {
+  formatConnectionTargetForMode,
+  getConfiguredRelaySites,
+  getEffectiveUnitCount,
   getEquipmentIp,
   getPhoneIpDescription,
   getPhoneIpHint,
+  getRelayUnitLabel,
   getSsidsForType,
   getUdpPort,
   MAX_UNITS,
@@ -25,8 +29,10 @@ export function ConnectionPanel() {
     draftType,
     draftDeviceId,
     draftIp,
+    draftPort,
     draftSsid,
     draftConnectionMode,
+    draftRelaySiteId,
     activeDeviceId,
     connectionStatus,
     equipmentStatus,
@@ -35,6 +41,7 @@ export function ConnectionPanel() {
     setDraftDeviceId,
     setDraftSsid,
     setDraftConnectionMode,
+    setDraftRelaySite,
     connectDraft,
     disconnectActive,
     sendControl,
@@ -44,8 +51,18 @@ export function ConnectionPanel() {
   const status = activeDeviceId ? connectionStatus[activeDeviceId] : 'disconnected';
   const isConnected = status === 'connected';
   const isDeviceMode = draftConnectionMode === 'device';
+  const isRelayMode = draftConnectionMode === 'relay';
+  const relaySites = getConfiguredRelaySites();
+  const unitOptions = Array.from(
+    {
+      length: isRelayMode
+        ? getEffectiveUnitCount(draftType, 'relay', draftRelaySiteId, null)
+        : MAX_UNITS[draftType],
+    },
+    (_, index) => index + 1,
+  );
   const ssidOptions = getSsidsForType(draftType);
-  const unitOptions = Array.from({ length: MAX_UNITS[draftType] }, (_, index) => index + 1);
+  const relayUnitLabel = isRelayMode ? getRelayUnitLabel(draftRelaySiteId, draftDeviceId) : undefined;
 
   return (
     <View style={[styles.container, isWide ? styles.containerWide : styles.containerNarrow]}>
@@ -89,8 +106,9 @@ export function ConnectionPanel() {
         <View style={styles.networkRow}>
           {(
             [
+              { key: 'relay', label: '서버 경유' },
+              { key: 'device', label: '실설비(AP)' },
               { key: 'simulator', label: '시뮬레이터' },
-              { key: 'device', label: '실설비' },
             ] as { key: ConnectionMode; label: string }[]
           ).map((item) => (
             <Pressable key={item.key} onPress={() => setDraftConnectionMode(item.key)}>
@@ -111,7 +129,7 @@ export function ConnectionPanel() {
           ))}
         </View>
 
-        <Text style={styles.fieldLabel}>호기 선택</Text>
+        <Text style={styles.fieldLabel}>호기 선택{relayUnitLabel ? ` (${relayUnitLabel})` : ''}</Text>
         <View style={styles.selectorRow}>
           {unitOptions.map((id) => (
             <Pressable key={id} onPress={() => setDraftDeviceId(id)}>
@@ -124,7 +142,36 @@ export function ConnectionPanel() {
           ))}
         </View>
 
-        {isDeviceMode ? (
+        {isRelayMode ? (
+          <>
+            <Text style={styles.fieldLabel}>현장 서버</Text>
+            <Text style={styles.commSub}>
+              공장 Wi-Fi에 연결 후 서버 PC NAT 포트(20081~)로 통신합니다.
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ssidScroll}>
+              <View style={styles.selectorRow}>
+                {relaySites.map((site) => (
+                  <Pressable key={site.id} onPress={() => setDraftRelaySite(site.id)}>
+                    <StatusBadge
+                      label={site.label}
+                      tone={draftRelaySiteId === site.id ? 'blue' : 'gray'}
+                      compact
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+
+            <View style={styles.infoBox}>
+              <Text style={styles.infoText}>
+                서버: {formatConnectionTargetForMode('relay', draftType, draftDeviceId, draftRelaySiteId)}
+              </Text>
+              <Text style={styles.infoHint}>
+                NAT: 외부포트 {draftPort} → 설비 UDP 9000
+              </Text>
+            </View>
+          </>
+        ) : isDeviceMode ? (
           <>
             <Text style={styles.fieldLabel}>Wi-Fi SSID ({draftType})</Text>
             <Text style={styles.commSub}>
@@ -163,8 +210,10 @@ export function ConnectionPanel() {
           </View>
         )}
 
-        <Text style={styles.fieldLabel}>대상 IP</Text>
-        <Text style={styles.readOnlyIp}>{draftIp}</Text>
+        <Text style={styles.fieldLabel}>대상 IP:Port</Text>
+        <Text style={styles.readOnlyIp}>
+          {formatConnectionTargetForMode(draftConnectionMode, draftType, draftDeviceId, draftRelaySiteId)}
+        </Text>
 
         <View style={styles.buttonRow}>
           <ControlButton label="통신 연결" tone="blue" onPress={() => void connectDraft()} />

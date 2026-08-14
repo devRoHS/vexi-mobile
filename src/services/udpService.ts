@@ -126,6 +126,16 @@ function nowLabel(): string {
   return `${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}.${now.getMilliseconds().toString().padStart(3, '0')}`;
 }
 
+function isAcceptedRxSource(device: DeviceConfig, rinfo: UdpMessageInfo): boolean {
+  if (device.ip === '127.0.0.1' || device.ip === 'localhost') {
+    return true;
+  }
+  if (device.mode === 'relay') {
+    return rinfo.address === device.ip;
+  }
+  return rinfo.address === device.ip;
+}
+
 function createUdpSocket(): UdpSocketLike | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -149,6 +159,8 @@ class UdpService {
   private fleetPollIndex = 0;
   private fleetStatusByDevice = new Map<string, EquipmentStatus>();
   private fleetIpToDeviceId = new Map<string, string>();
+  private fleetPortToDeviceId = new Map<number, string>();
+  private fleetRelayMode = false;
   private nativeAvailable = createUdpSocket() !== null;
 
   isNativeUdpAvailable(): boolean {
@@ -217,7 +229,7 @@ class UdpService {
           return;
         }
 
-        if (device.ip !== '127.0.0.1' && device.ip !== 'localhost' && rinfo.address !== device.ip) {
+        if (!isAcceptedRxSource(device, rinfo)) {
           return;
         }
 
@@ -510,7 +522,13 @@ class UdpService {
     this.stopFleetMonitoring();
     this.fleetDevices = devices;
     this.fleetPollIndex = 0;
-    this.fleetIpToDeviceId = new Map(devices.map((device) => [device.ip, device.id]));
+    this.fleetRelayMode = devices.every((device) => device.mode === 'relay');
+    this.fleetIpToDeviceId = new Map(
+      this.fleetRelayMode ? [] : devices.map((device) => [device.ip, device.id]),
+    );
+    this.fleetPortToDeviceId = new Map(
+      this.fleetRelayMode ? devices.map((device) => [device.port, device.id]) : [],
+    );
     this.fleetStatusByDevice = new Map();
 
     const socket = createUdpSocket();
@@ -525,7 +543,9 @@ class UdpService {
     });
 
     socket.on('message', (msg: Uint8Array, rinfo: UdpMessageInfo) => {
-      const deviceId = this.fleetIpToDeviceId.get(rinfo.address);
+      const deviceId = this.fleetRelayMode
+        ? this.fleetPortToDeviceId.get(rinfo.port)
+        : this.fleetIpToDeviceId.get(rinfo.address);
       if (!deviceId) {
         return;
       }
@@ -583,7 +603,9 @@ class UdpService {
     }
     this.fleetDevices = [];
     this.fleetPollIndex = 0;
+    this.fleetRelayMode = false;
     this.fleetIpToDeviceId.clear();
+    this.fleetPortToDeviceId.clear();
     this.fleetStatusByDevice.clear();
   }
 
